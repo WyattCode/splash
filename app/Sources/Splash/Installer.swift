@@ -94,12 +94,12 @@ final class Installer {
     /// whether it did what was asked.
     nonisolated static func words(_ result: Result, name: String) -> (title: String, detail: String, done: Bool) {
         switch result {
-        case .checked(.updated): ("\(name) is updated", "Its next start uses the new files.", true)
-        case .checked(.upToDate): ("\(name) is up to date", "Hugging Face has nothing newer.", true)
-        case .checked(.unreachable): ("Splash couldn’t check \(name) for updates", "Hugging Face was not reachable.", false)
-        case .checked(.kept): ("Splash couldn’t update \(name)", "It kept the installed version.", false)
-        case .deleted(let freed) where freed > 0: ("Deleted \(name)", "Freed \(Format.size(freed)).", true)
-        case .deleted: ("Deleted \(name)", "Its files stayed: other models or tools use them.", true)
+        case .checked(.updated): (String(localized: "\(name) is updated"), String(localized: "Its next start uses the new files."), true)
+        case .checked(.upToDate): (String(localized: "\(name) is up to date"), String(localized: "Hugging Face has nothing newer."), true)
+        case .checked(.unreachable): (String(localized: "Splash couldn’t check \(name) for updates"), String(localized: "Hugging Face was not reachable."), false)
+        case .checked(.kept): (String(localized: "Splash couldn’t update \(name)"), String(localized: "It kept the installed version."), false)
+        case .deleted(let freed) where freed > 0: (String(localized: "Deleted \(name)"), String(localized: "Freed \(Format.size(freed))."), true)
+        case .deleted: (String(localized: "Deleted \(name)"), String(localized: "Its files stayed: other models or tools use them."), true)
         }
     }
 
@@ -113,19 +113,17 @@ final class Installer {
         switch failure.kind {
         case "disk":
             if let needed = failure.needed, let available = failure.available {
-                return "It needs \(Format.size(needed)) of disk space, \(Format.size(needed - available)) more than is free. "
-                    + "Free some space, then try again."
+                return String(localized: "It needs \(Format.size(needed)) of disk space, \(Format.size(needed - available)) more than is free. Free some space, then try again.")
             }
-            return "The disk is full. Free some space, then try again."
+            return String(localized: "The disk is full. Free some space, then try again.")
         case "not_found":
-            return "Hugging Face has no public model named \(name). Check the name, then try again."
+            return String(localized: "Hugging Face has no public model named \(name). Check the name, then try again.")
         case "offline":
-            return "Splash couldn’t reach Hugging Face. Check the internet connection, then try again."
+            return String(localized: "Splash couldn’t reach Hugging Face. Check the internet connection, then try again.")
         case "interrupted":
-            return "The connection to Hugging Face dropped during the download. Check the internet connection, then try again."
+            return String(localized: "The connection to Hugging Face dropped during the download. Check the internet connection, then try again.")
         case "auth":
-            return "Hugging Face refused access to \(name). Sign in with an account that can read it (hf auth login) and, "
-                + "if the model asks, accept its terms at huggingface.co/\(name), then try again."
+            return String(localized: "Hugging Face refused access to \(String(name)). Sign in with an account that can read it (hf auth login) and, if the model asks, accept its terms at huggingface.co/\(String(name)), then try again.")
         default:
             return failure.message
         }
@@ -150,9 +148,9 @@ final class Installer {
         /// downloads it.
         func phrase(_ name: String, downloading: Bool) -> String {
             switch self {
-            case .download: "Downloading \(name)"
-            case .check: downloading ? "Downloading \(name)" : "Checking \(name) for updates"
-            case .removal: "Deleting \(name)"
+            case .download: String(localized: "Downloading \(name)")
+            case .check: downloading ? String(localized: "Downloading \(name)") : String(localized: "Checking \(name) for updates")
+            case .removal: String(localized: "Deleting \(name)")
             }
         }
     }
@@ -234,7 +232,7 @@ final class Installer {
                 exited: { [weak self] in self?.exited($0) }
             )
         } catch {
-            failure = (model, "Splash couldn’t start: \(error.localizedDescription)")
+            failure = (model, String(localized: "Splash couldn’t start: \(error.localizedDescription)"))
             self.model = nil
             return
         }
@@ -314,7 +312,7 @@ final class Installer {
             }
         } else if !cancelled {
             failure = (model, reported.map { Self.problem($0, model: model) }
-                ?? "It stopped unexpectedly. The log has the details.")
+                ?? String(localized: "It stopped unexpectedly. The log has the details."))
         }
     }
 }

@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// How a model starts: the `splash serve` options of `LaunchOption.all` the model picked can use,
-/// in one card, the main ones first and the others under Advanced, which opens them below it in the
-/// same card, each part under a band of its own. Each is on Auto or the server's own default until
+/// in one card, closed to one row that says the main ones' values; opened, the main ones first and
+/// the others under Advanced, which opens them below it in the same card, each part under a band of
+/// its own. Each is on Auto or the server's own default until
 /// changed; a change applies the next time a model starts.
 struct LaunchOptions: View {
     @Environment(AppState.self) private var state
@@ -13,61 +14,57 @@ struct LaunchOptions: View {
 
     var body: some View {
         let family = state.family(of: state.selection)
+        // Open with Advanced, which is in it.
+        let open = state.showsLaunchOptions || advanced
         GroupedSection {
-            ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) }
+            DisclosureRow(title: LaunchOption.Section.main.title, open: Binding(get: { open }, set: { shows in
+                state.showsLaunchOptions = shows
+                if !shows { advanced = false }
+            }), detail: open ? nil : Self.summary(state.options, for: family))
+                // On the title's line, so that it takes no height of its own.
+                .overlay(alignment: .trailing) { if open { restoreDefaults(family) } }
+            if open {
+                ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) }
+            } else {
+                // Closed, the card still says what the options' rows would warn of.
+                ForEach(Self.warnings(state.options, for: family), id: \.self) { OptionWarning(text: $0) }
+            }
             // What the model running pays in context for answering more requests at once than four.
             if state.server.phase == .ready, let cost = state.server.lanesCost {
                 LanesCostNote(cost: cost)
             }
-            DisclosureRow(title: "Advanced", open: $advanced)
-                .background(ViewAnchor { row.view = $0 })
-                .onChange(of: advanced) { if advanced { row.scrollToTop() } else { row.stop() } }
-            if advanced {
-                ForEach(LaunchOption.Section.allCases.dropFirst(), id: \.self) { section in
-                    let options = Self.options(section, for: family)
-                    if !options.isEmpty {
-                        // A band across the card, as a list groups its rows, so that each part
-                        // reads as one.
-                        Text(section.rawValue)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 6))
-                        ForEach(options) { option in
-                            if option.flag == "--sampling-default" {
-                                SamplingRows(family: family)
-                            } else {
-                                OptionRow(option: option, family: family)
+            if open {
+                DisclosureRow(title: String(localized: "Advanced"), open: $advanced)
+                    .background(ViewAnchor { row.view = $0 })
+                    .onChange(of: advanced) { if advanced { row.scrollToTop() } else { row.stop() } }
+                if advanced {
+                    ForEach(LaunchOption.Section.allCases.dropFirst(), id: \.self) { section in
+                        let options = Self.options(section, for: family)
+                        if !options.isEmpty {
+                            // A band across the card, as a list groups its rows, so that each part
+                            // reads as one.
+                            Text(section.title)
+                                .font(.appSubheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, zoomed(10))
+                                .padding(.vertical, zoomed(6))
+                                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: zoomed(6)))
+                            ForEach(options) { option in
+                                if option.flag == "--sampling-default" {
+                                    SamplingRows(family: family)
+                                } else {
+                                    OptionRow(option: option, family: family)
+                                }
                             }
-                        }
-                        // The server running says when the cache its options asked for is off:
-                        // the options show what they ask for, whatever the server made of it.
-                        if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
-                            CacheOffNote(reason: off)
+                            // The server running says when the cache its options asked for is off:
+                            // the options show what they ask for, whatever the server made of it.
+                            if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
+                                CacheOffNote(reason: off)
+                            }
                         }
                     }
                 }
-            }
-        } header: {
-            HStack(alignment: .firstTextBaseline) {
-                SectionTitle(text: LaunchOption.Section.main.rawValue)
-                Spacer()
-                // For the options the card shows. Laid out while hidden, so that the header keeps
-                // its height: the button is taller than the title, and as it came and went the card
-                // under it moved. It shows within `settle` and goes at once.
-                let defaults = state.options.defaults(for: family)
-                let changed = state.options != defaults
-                Button("Restore Defaults") { state.options = defaults }
-                    .buttonStyle(.hover)
-                    .foregroundStyle(.tint)
-                    .font(.callout)
-                    .padding(.trailing, -6)
-                    .opacity(changed ? 1 : 0)
-                    .animation(changed ? Motion.settle : nil, value: changed)
-                    .disabled(!changed)
-                    .accessibilityHidden(!changed)
             }
         }
         // Two points SwiftUI moves frame by frame, at the card's top and its foot, which the options
@@ -76,6 +73,52 @@ struct LaunchOptions: View {
         .background(alignment: .top) { ViewAnchor { row.top = $0 }.frame(width: 1, height: 1) }
         .background(alignment: .bottom) { ViewAnchor { row.pushed = $0 }.frame(width: 1, height: 1) }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { row.height = $0 }
+    }
+
+    /// Restore Defaults, for the options the card shows. Laid out while hidden; it shows within
+    /// `settle` and goes at once.
+    private func restoreDefaults(_ family: ModelFamily) -> some View {
+        let defaults = state.options.defaults(for: family)
+        let changed = state.options != defaults
+        return Button("Restore Defaults") { state.options = defaults }
+            .buttonStyle(.hover)
+            .foregroundStyle(.tint)
+            .font(.appCallout)
+            .opacity(changed ? 1 : 0)
+            .animation(changed ? Motion.settle : nil, value: changed)
+            .disabled(!changed)
+            .accessibilityHidden(!changed)
+    }
+
+    /// What the closed card says: the first three main options of a model of `family` and what it
+    /// starts on for each with `settings`, then each other main option set.
+    static func summary(_ settings: ServeSettings, for family: ModelFamily) -> String {
+        options(.main, for: family).enumerated().compactMap { index, option -> String? in
+            // A value the model refuses is not what it starts on.
+            let set = settings[option.flag].flatMap { family.refusal(option.flag, $0) == nil ? $0 : nil }
+            guard index < 3 || set != nil else { return nil }
+            var value = option.standard(for: family)
+            if let set {
+                switch option.kind {
+                case .choice(_, let choices, let custom): value = choices.first { $0.value == set }?.title ?? custom?.title(set) ?? set
+                case .toggle(let on): value = on ? String(localized: "On") : String(localized: "Off")
+                default: value = set
+                }
+            }
+            return "\(option.title) \(value)"
+        }
+        .joined(separator: " · ")
+    }
+
+    /// What `option`'s row warns of with `settings` on a model of `family`, if anything.
+    static func warning(_ option: LaunchOption, _ settings: ServeSettings, for family: ModelFamily) -> String? {
+        option.warning(settings)
+            ?? settings[option.flag].flatMap { family.refusal(option.flag, $0) ?? family.caution(option.flag, $0) }
+    }
+
+    /// What the rows of the main options warn of.
+    static func warnings(_ settings: ServeSettings, for family: ModelFamily) -> [String] {
+        options(.main, for: family).compactMap { warning($0, settings, for: family) }
     }
 
     /// The options of `section` the models of `family` can use.
@@ -92,6 +135,18 @@ extension EnvironmentValues {
     @Entry var optionRowNeeds: String?
 }
 
+/// What a launch option's value warns of.
+private struct OptionWarning: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.appCallout)
+            .foregroundStyle(.secondary)
+            .symbolRenderingMode(.multicolor)
+    }
+}
+
 /// What the server running pays in context for a concurrency limit past four.
 private struct LanesCostNote: View {
     let cost: Server.LanesCost
@@ -99,7 +154,7 @@ private struct LanesCostNote: View {
     var body: some View {
         Label("The model running answers \(cost.lanes) requests at once, which leaves \(ContextLength.title(cost.context)) of context; 4 would leave \(ContextLength.title(cost.defaultContext)).",
               systemImage: "info.circle")
-            .font(.callout)
+            .font(.appCallout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,7 +168,7 @@ private struct CacheOffNote: View {
 
     var body: some View {
         Label("The model running has the SSD cache off: \(reason).", systemImage: "exclamationmark.triangle.fill")
-            .font(.callout)
+            .font(.appCallout)
             .foregroundStyle(.secondary)
             .symbolRenderingMode(.multicolor)
             .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +190,7 @@ private struct OptionLabel: View {
 
     var body: some View {
         let visible = hovered || shown || focused
-        HStack(spacing: 4) {
+        HStack(spacing: zoomed(4)) {
             Text(title)
             Button { shown.toggle() } label: {
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
@@ -148,13 +203,13 @@ private struct OptionLabel: View {
             .environment(\.isEnabled, true)
             .accessibilityLabel("About \(title)")
             .popover(isPresented: $shown, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: zoomed(6)) {
                     Text(help)
                     if let needs { Text(needs).foregroundStyle(.secondary) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 280, alignment: .leading)
-                .padding(12)
+                .frame(width: zoomed(280), alignment: .leading)
+                .padding(zoomed(12))
             }
         }
     }
@@ -183,7 +238,7 @@ private struct SamplingRows: View {
 
     var body: some View {
         ForEach(Sampling.main) { row($0) }
-        DisclosureRow(title: "More sampling", open: $more)
+        DisclosureRow(title: String(localized: "More sampling"), open: $more)
         if more {
             ForEach(Sampling.more) { row($0) }
         }
@@ -224,7 +279,7 @@ private struct OptionRow: View {
         } ?? whole
         let applies = option.applies(state.options)
         let takes = { family.takes(option.flag, $0) }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: zoomed(6)) {
             Group {
                 switch option.kind {
                 case .toggle(let on):
@@ -244,7 +299,7 @@ private struct OptionRow: View {
                 case .folder:
                     FolderRow(title: option.title, help: option.help, value: value)
                 case .secret:
-                    TextRow(title: option.title, help: option.help, custom: LaunchOption.Value(prompt: "None", message: "", parse: { $0.isEmpty ? nil : $0 }),
+                    TextRow(title: option.title, help: option.help, custom: LaunchOption.Value(prompt: String(localized: "None"), message: "", parse: { $0.isEmpty ? nil : $0 }),
                             takes: takes, secure: true, value: $state.options.apiKey, left: state.keepKey)
                         .disabled(state.keyProblem != nil)
                 }
@@ -259,15 +314,11 @@ private struct OptionRow: View {
             // moves with the page as one (`geometryGroup`), laid out in it at once.
             .transaction { $0.animation = nil }
             .geometryGroup()
-            if let warning = option.warning(state.options)
-                ?? value.wrappedValue.flatMap({ family.refusal(option.flag, $0) ?? family.caution(option.flag, $0) }) {
+            if let warning = LaunchOptions.warning(option, state.options, for: family) {
                 // As a row of the page comes and goes, a warning in place of another too: it faded
                 // in over the rows moving down to make room for it, and out under those moving up
                 // into its place.
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .symbolRenderingMode(.multicolor)
+                OptionWarning(text: warning)
                     .id(warning)
                     .transition(Motion.comingAndGoing)
             }
@@ -302,15 +353,15 @@ private struct ChoicePicker: View {
         }
         let offered = choices.map { PopupItem(id: $0.value, title: $0.title) }
         let at = min(standardAt, offered.count)
-        let items = Array(offered[..<at]) + [PopupItem(id: Self.none, title: standard, badge: "Default")] + Array(offered[at...])
+        let items = Array(offered[..<at]) + [PopupItem(id: Self.none, title: standard, badge: String(localized: "Default"))] + Array(offered[at...])
             + [typed].compactMap { $0 }
-            + (custom == nil ? [] : [PopupItem(id: Self.other, title: "Custom…", separated: true)])
+            + (custom == nil ? [] : [PopupItem(id: Self.other, title: String(localized: "Custom…"), separated: true)])
         OptionLabeled(title: title, help: help) {
             // Its row names it.
             PopupMenu(items: items, chosen: value ?? Self.none) { choice in
                 if choice == Self.other { typing = true } else { value = choice == Self.none ? nil : choice }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: zoomed(5)) {
                     Text(items.first { $0.id == (value ?? Self.none) }?.title ?? standard)
                         .foregroundStyle(value.map(takes) == false ? .tertiary : .primary)
                     MenuChevron()
@@ -362,7 +413,7 @@ private struct TextRow: View {
                 left()
             }
             .optionField(focused: focused, invalid: taken(text) == nil)
-            .frame(maxWidth: 220)
+            .frame(maxWidth: zoomed(220))
         }
         .onAppear(perform: show)
         .onChange(of: text) { if let taken = taken(text) { value = taken } }
@@ -398,7 +449,7 @@ private struct FolderRow: View {
         OptionLabeled(title: title, help: help) {
             HStack {
                 Spacer(minLength: 0)
-                Text(value.map { URL(filePath: $0).lastPathComponent } ?? "Default")
+                Text(value.map { URL(filePath: $0).lastPathComponent } ?? String(localized: "Default"))
                     .foregroundStyle(.secondary)
                     .truncationMode(.middle)
                     .layoutPriority(1)
@@ -441,13 +492,13 @@ private struct CustomValueSheet: View {
                     .focused($focused)
                     .onSubmit(done)
             } header: {
-                Text(title).font(.headline)
+                Text(title).font(.appHeadline)
             } footer: {
                 Text(message)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 400)
+        .frame(width: zoomed(400))
         .onAppear {
             text = initial
             focused = true
@@ -477,11 +528,11 @@ extension View {
     /// pointer as `HoverStyle` adds its highlight, and a ring in the accent color while a field is
     /// typed in, in red while it holds what the option doesn't take.
     func optionField(focused: Bool = false, invalid: Bool = false) -> some View {
-        padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 7))
+        padding(.horizontal, zoomed(12))
+            .padding(.vertical, zoomed(7))
+            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: zoomed(10)))
             .overlay {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: zoomed(10))
                     .strokeBorder(invalid ? AnyShapeStyle(.red.opacity(0.8)) : AnyShapeStyle(.tint.opacity(focused ? 0.8 : 0)), lineWidth: 1.5)
             }
             .animation(Motion.quick, value: focused)

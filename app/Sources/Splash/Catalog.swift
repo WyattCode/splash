@@ -66,6 +66,12 @@ struct Catalog {
     }
 
     /// The few words on model `id`, if it is a suggested one.
+    /// A suggestion's few words in the reader's language: the file of suggested models, which
+    /// shell completion reads too, writes them in English, which is their key.
+    static func localized(_ about: String) -> String {
+        String(localized: String.LocalizationValue(about))
+    }
+
     func about(of id: String) -> String? {
         variants.first { $0.id == id }?.about
     }

@@ -102,6 +102,7 @@ def info_plist(version, build, macos_min):
         "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleName": "Splash",
         "CFBundleDisplayName": "Splash",
+        "CFBundleDevelopmentRegion": "en",
         "CFBundleExecutable": "Splash",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": short_version(version),
@@ -187,6 +188,14 @@ def copy_resources(products, resources):
     )
 
 
+def copy_localizations(resources):
+    """Copy app/Localization's languages into resources, the app's own bundle,
+    where SwiftUI and Foundation look up its words and macOS the menus' it
+    adds."""
+    for folder in sorted((ROOT / "app/Localization").glob("*.lproj")):
+        shutil.copytree(folder, resources / folder.name)
+
+
 def add_sparkle(frameworks, framework):
     """Copy Sparkle.framework into frameworks with ditto, which keeps the links
     a framework's layout is made of, without its XPC services: only a
@@ -201,7 +210,7 @@ def add_sparkle(frameworks, framework):
 def assemble(app, products, version, macos_min):
     """Lay out app: the executable, Sparkle.framework in Frameworks, where the
     executable's rpath finds it (app/Package.swift), Info.plist, the icon, the
-    app's resource bundle and, in Resources/splash, the runtime build_runtime
+    app's resource bundle and languages and, in Resources/splash, the runtime build_runtime
     builds, whose layout install/paths.py resolves."""
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
@@ -212,6 +221,7 @@ def assemble(app, products, version, macos_min):
     runtime = contents / "Resources/splash"
     runtime.mkdir(parents=True)
     copy_resources(products, contents / "Resources")
+    copy_localizations(contents / "Resources")
     compile_icon(contents / "Resources", macos_min)
     package.build_runtime(runtime, version)
 

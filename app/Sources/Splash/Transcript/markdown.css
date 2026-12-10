@@ -11,17 +11,17 @@
 .item { gap: 10px; }
 
 .markdown p {
-  margin-block: -2.5px;
-  line-height: 24px;
+  margin-block: -4px;
+  line-height: 28px;
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
-h1 { font-size: 20px; line-height: 24px; }
-h2 { font-size: 17px; line-height: 20px; }
+h1 { font-size: 22px; line-height: 26px; }
+h2 { font-size: 19px; line-height: 23px; }
 .markdown > * + :is(h1, h2, h3, h4, h5, h6) { margin-top: 6px; }
 
 a {
@@ -32,7 +32,7 @@ a {
 /* Filled as high as the line's text reaches. */
 code {
   padding-top: 1.5px;
-  font: 13.5px ui-monospace, monospace;
+  font: 14.5px ui-monospace, monospace;
   background: var(--fill);
 }
 

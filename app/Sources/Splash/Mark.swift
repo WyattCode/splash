@@ -90,8 +90,7 @@ enum MarkLook: Equatable {
     case off, loading, on, asleep, failed
 }
 
-/// The server's state in the mark, in a slot of its own size: the surface alone, grey, while nothing
-/// runs; the splash rising and falling back while a model starts, or while the engine starts again
+/// The server's state in the mark, in a slot of its own size: risen, grey, while nothing runs; the splash rising and falling back while a model starts, or while the engine starts again
 /// after failing; risen, in the icon's color, while one serves; faint while it sleeps; a warning
 /// sign when it failed. It moves only then, never while the model answers. The words beside it say
 /// what it shows.
@@ -99,11 +98,11 @@ struct StatusMark: View {
     let look: MarkLook
     /// When the model began to start, where the slide starts lined up.
     let since: Date
-    var size: CGFloat = 14
+    var size: CGFloat = zoomed(14)
     /// The look it shows, which follows `look` on an animation of its own.
     @State private var shown: MarkLook
 
-    init(look: MarkLook, since: Date, size: CGFloat = 14) {
+    init(look: MarkLook, since: Date, size: CGFloat = zoomed(14)) {
         self.look = look
         self.since = since
         self.size = size
@@ -137,22 +136,22 @@ struct StatusMark: View {
         // animated in that same update, the mark moved on its look's animation, and trailed the
         // composer's words as a switch moved them, over their first letter. Its own animation, not
         // one around it, so that a pose changes as smoothly where what is around it changes at
-        // once, as the Server's control bar does.
+        // once, as the Server's card does.
         .animation(Motion.glide ?? Motion.quick, value: shown)
         .onChange(of: look) { _, look in shown = look }
         .accessibilityHidden(true)
     }
 
     /// How far the splash has risen at `date`: up and back every 1.6 s while loading, risen while
-    /// serving, the surface alone otherwise; risen throughout with Reduce Motion.
+    /// serving or off; risen throughout with Reduce Motion.
     private func spread(at date: Date) -> Double {
         if Motion.reduced { return 1 }
         switch shown {
         case .loading:
             let wave = sin(Double.pi * date.timeIntervalSince(since) / 1.6)
             return wave * wave
-        case .on, .asleep: return 1
-        case .off, .failed: return 0
+        case .on, .asleep, .off: return 1
+        case .failed: return 0
         }
     }
 }

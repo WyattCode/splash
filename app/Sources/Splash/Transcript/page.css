@@ -1,8 +1,8 @@
 /* The transcript page's look: the system's reading font and colors, following the app's
-   appearance, the app's motion, the 680 pt column, the app's buttons and symbols, the user's words,
+   appearance, the app's motion, the 790 pt column, the app's buttons and symbols, the user's words,
    the actions under a reply, and a line that opens to what it holds; how they lay out in the
    conversation is in transcript.css. Lines are as tall as SwiftUI sets the system font, which is no
-   fixed share of its size: 19 pt at 15, 15 at 12, 24 at 20; text with room between its lines has
+   fixed share of its size: 19 pt at 16, 16 at 13, 26 at 22; text with room between its lines has
    that room between lines alone, none over the first or under the last. */
 
 :root {
@@ -49,7 +49,7 @@ html, body {
 html { scrollbar-gutter: stable both-edges; }
 
 body {
-  font: 15px/19px -apple-system, sans-serif;
+  font: 16px/19px -apple-system, sans-serif;
   color: var(--label);
   overflow-wrap: anywhere;
 }
@@ -58,7 +58,7 @@ body {
 
 /* The column, which the composer under it lines up with (column in ChatScreen.swift). */
 main {
-  max-width: 680px;
+  max-width: 790px;
   margin: 0 auto;
   padding: 28px 32px;
 }
@@ -173,10 +173,10 @@ button {
 }
 
 .bubble {
-  padding: 8.5px 16px;
-  border-radius: 18px;
+  padding: 11px 21px;
+  border-radius: 24px;
   background: var(--bubble);
-  line-height: 22px;
+  line-height: 24px;
   white-space: pre-wrap;
 }
 
@@ -188,8 +188,8 @@ button {
   display: flex;
   align-items: center;
   margin-left: -6px;
-  font-size: 12px;
-  line-height: 15px;
+  font-size: 13px;
+  line-height: 16px;
   color: var(--secondary);
   user-select: none;
   opacity: 0;
@@ -201,8 +201,8 @@ button {
    was stopped. */
 .details {
   padding-left: 6px;
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12.5px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -225,8 +225,8 @@ button {
 
 .toggle {
   margin-left: -6px;
-  font-size: 12px;
-  line-height: 15px;
+  font-size: 13px;
+  line-height: 16px;
   color: var(--secondary);
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -266,8 +266,8 @@ button {
 /* The model's thinking, set apart by a rule at its side as quotes are (markdown.css). */
 .reasoning {
   margin-top: 8px;
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--secondary);
   white-space: pre-wrap;
 }

@@ -23,6 +23,9 @@ final class Transcript {
         images = ChatImages(folder: attachments)
         page = WebPage("transcript", in: "Transcript", runtime: runtime,
                        glyphs: ["again": Glyph("arrow.clockwise", size: 12), "document": Glyph("doc.text", size: 20, weight: .light)],
+                       words: ["Copy": String(localized: "Copy"), "Copy Code": String(localized: "Copy Code"),
+                               "Copy Reply": String(localized: "Copy Reply"), "Ask Again": String(localized: "Ask Again"),
+                               "Scroll to Latest": String(localized: "Scroll to Latest")],
                        schemes: [ChatImages.scheme: images])
         page.receive = { [weak self] message in
             if message["askAgain"] != nil { self?.askAgain() }
@@ -149,8 +152,8 @@ struct TranscriptMessage: Encodable, Equatable {
         error = message.error
         line = message.role == .assistant ? ReplyLine(message, live: live, asleep: asleep) : nil
         self.live = live != nil
-        details = [message.model.map(name), message.tokensPerSecond.map { "\(Format.whole($0)) tok/s" },
-                   message.stopped == true ? "Stopped" : nil]
+        details = [message.model.map(name), message.tokensPerSecond.map { String(localized: "\(Format.whole($0)) tok/s") },
+                   message.stopped == true ? String(localized: "Stopped") : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -204,16 +207,16 @@ extension ReplyLine {
         let waiting = message.text.isEmpty ? live : nil
         if let live = waiting, message.reasoning.isEmpty {
             // After the idle release, the model loads again before it reads.
-            verb = asleep ? "Loading into memory" : "Reading"
+            verb = asleep ? String(localized: "Loading into memory") : String(localized: "Reading")
             facts = asleep ? nil : live.read.map { "\(Int($0 * 100))%" }
             since = facts == nil ? live.asked : nil
         } else if let started = waiting?.thinking {
-            verb = "Thinking"
+            verb = String(localized: "Thinking")
             facts = nil
             since = started
         } else if !message.reasoning.isEmpty {
-            verb = "Thinking"
-            let facts = [message.reasoningTokens.map { "\(Format.count($0)) tokens" }, message.thinkingTime.map(Format.seconds)]
+            verb = String(localized: "Thinking")
+            let facts = [message.reasoningTokens.map { String(localized: "\(Format.count($0)) tokens") }, message.thinkingTime.map(Format.seconds)]
                 .compactMap { $0 }.joined(separator: " · ")
             self.facts = facts.isEmpty ? nil : facts
             since = nil

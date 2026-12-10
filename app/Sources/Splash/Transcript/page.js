@@ -8,9 +8,18 @@ const page = (() => {
   const post = message => window.webkit?.messageHandlers.page.postMessage(message);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
+  // The page's own words, in English, by which `say` gives them in the app's language.
+  let words = {};
+  const say = text => words[text] ?? text;
+
   // The SF Symbols the page draws, which it can't name: masks, colored as text is, but the warning
-  // sign, in its own colors (page.css).
-  function setup({glyphs}) {
+  // sign, in its own colors (page.css). And the app's words for the page's.
+  function setup({glyphs, words: localized}) {
+    words = localized;
+    for (const element of document.querySelectorAll('[title]')) {
+      element.title = say(element.title);
+      element.setAttribute('aria-label', element.title);
+    }
     const style = document.documentElement.style;
     for (const [name, glyph] of Object.entries(glyphs)) {
       style.setProperty(`--${name}`, `url("${glyph.url}")`);
@@ -299,7 +308,7 @@ const page = (() => {
   // conversation's messages off the screen keep (transcript.css, content-visibility), so that the
   // scroller is about as long as the conversation before the reader has seen all of it. The
   // estimate it gives takes a message's element and `text`, which the page lays out in rows of as
-  // many characters, about 7 px each, as the column fits less `inset` px, `row` px each, and in
+  // many characters, about 7.5 px each, as the column fits less `inset` px, `row` px each, and in
   // blocks that empty lines part, `gap` px apart, as Markdown's paragraphs, or, where `gap` is
   // null, with its empty lines as rows too, as text that keeps them; and `around`, the room the
   // rest of it takes. The column is `content`'s width, which the window's sets: a new one
@@ -310,7 +319,7 @@ const page = (() => {
 
     function size(element) {
       const {lines, inset, row, gap, around} = element.estimate;
-      const columns = Math.max(1, Math.floor((width - inset) / 7));
+      const columns = Math.max(1, Math.floor((width - inset) / 7.5));
       let height = around + gap * Math.max(0, lines.length - 1);
       for (const block of lines) for (const length of block) height += row * Math.max(1, Math.ceil(length / columns));
       element.style.setProperty('--estimate', `${Math.min(height, 20000)}px`);
@@ -342,5 +351,5 @@ const page = (() => {
     element.tick = setTimeout(() => element.isConnected && count(element, since, show), 1000 - elapsed % 1000);
   }
 
-  return {post, setup, copy, follower, paced, write, latest, measure, estimator, count};
+  return {post, say, setup, copy, follower, paced, write, latest, measure, estimator, count};
 })();

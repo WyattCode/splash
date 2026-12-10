@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// The main window: the Chat, as the switch at the toolbar's start picks, or the Server, which the
-/// button at its end opens and the window opens on, as the app starts models.
+/// The main window: the sidebar, and beside it the Chat or the Server, as the sidebar picks; it
+/// opens on the Server, as the app starts models.
 struct MainView: View {
     @Environment(AppState.self) private var state
+    /// The room on the window's screen; nil while it is on none.
+    @State private var screen: CGSize?
 
     var body: some View {
         // The window works out its least size from its content: the frame's minimum alone, without
@@ -16,9 +18,21 @@ struct MainView: View {
                 content.animation(Motion.settle, value: state.server.stage)
             }
         }
-            .frame(minWidth: 800, minHeight: 560)
+            .overlay(alignment: .topTrailing) { ZoomBadge().padding(12) }
+            .frame(minWidth: leastWindowSize(on: screen).width, minHeight: leastWindowSize(on: screen).height)
+            .background { ScreenReader { screen = $0 } }
+            .font(.appBody)
+            // ⌘= zooms in as ⌘+ does, without Shift, as in a browser; the menu shows ⌘+ alone.
+            .background {
+                Button("Zoom In") { state.zoomIn() }
+                    .keyboardShortcut("=")
+                    .disabled(!state.available)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
             .navigationTitle("Splash")
             .toolbar(removing: .title)
+            .containerBackground(Color.contentSurface, for: .window)
             // No band of its own behind the toolbar, which the window puts there once a transcript
             // scrolls under it, over the sidebar too: the sidebar runs up to the window's top. A
             // page that scrolls ends at the toolbar instead, under its line (`toolbarLine`), so
@@ -28,21 +42,38 @@ struct MainView: View {
                 if state.available {
                     ToolbarItem(placement: .navigation) { SidebarButton() }
                         .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .navigation) { SectionSwitch() }
-                        .sharedBackgroundVisibility(.hidden)
                 }
-                // At the toolbar's end, clear of the sidebar: the terminal's button, then the
-                // Server's, last in every part.
+                // At the toolbar's end, clear of the sidebar: the terminal's button, then, while the
+                // sidebar is hidden, the Server's, which the sidebar holds otherwise.
                 ToolbarSpacer(.flexible)
                 if state.available {
+                    // The Server's ways to models its list doesn't offer.
+                    if state.section == .server && state.launched && state.blocker == nil {
+                        ToolbarItem {
+                            Button { state.addLocalFromPanel() } label: {
+                                Label("Add Model from This Mac…", systemImage: "folder.badge.plus")
+                            }
+                            .help("Add Model from This Mac…")
+                            .disabled(!state.ready)
+                        }
+                        ToolbarItem {
+                            Button { state.asksForModel = true } label: {
+                                Label("Download Another Model…", systemImage: "arrow.down.circle")
+                            }
+                            .help("Download Another Model…")
+                            .disabled(state.installer.running || !state.ready)
+                        }
+                    }
                     ToolbarItem {
                         Button { state.toggleDrawer() } label: {
                             Label("Terminal and Logs", systemImage: "terminal")
                         }
                         .help(state.showsDrawer ? "Hide Terminal and Logs (⌘J)" : "Show Terminal and Logs (⌘J)")
                     }
-                    ToolbarItem { ServerButton() }
-                        .sharedBackgroundVisibility(.hidden)
+                    if !state.showsSidebar {
+                        ToolbarItem { ServerButton() }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
                 }
             }
             .onChange(of: state.status) { _, status in
@@ -61,17 +92,24 @@ struct MainView: View {
         if let blocker = state.blocker {
             ContentUnavailableView(blocker.title, systemImage: blocker.symbol, description: Text(blocker.message))
         } else if !state.launched {
-            VStack(spacing: 10) {
+            VStack(spacing: zoomed(10)) {
                 ProgressView().controlSize(.small)
                 if let wait = state.launchWait {
-                    Text(wait).font(.callout).foregroundStyle(.secondary)
+                    Text(wait).font(.appCallout).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            switch state.section {
-            case .server: ServerView()
-            case .chat: ChatScreen()
+            WithSidebar(width: navigationWidth) {
+                NavigationSidebar()
+            } content: {
+                Group {
+                    switch state.section {
+                    case .server: ServerView()
+                    case .chat: ChatScreen()
+                    }
+                }
+                .background(Color.contentSurface)
             }
         }
     }
@@ -114,44 +152,29 @@ struct Offered: Layout {
                            subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 }
 
-/// The switch of the window's parts but the Server, which the button at the toolbar's end opens:
-/// the Chat, not picked while the Server shows.
-struct SectionSwitch: View {
-    @Environment(AppState.self) private var state
-
-    var body: some View {
-        Segments(selected: state.section, height: 28, pick: { state.section = $0 }, segments: [
-            .init(title: "Chat", value: .chat, help: "Chat with the model that runs (⌘2)"),
-        ])
-    }
-}
-
-/// Segments in a well, the picked one on a pill that slides to the next picked: the window's
-/// switch, and the drawer's. None is picked while `selected` is none of theirs.
+/// Segments in a well, the picked one on a pill that slides to the next picked: the drawer's switch. None is picked while `selected` is none of theirs.
 struct Segments<Value: Hashable>: View {
     struct Segment {
         let title: String
         let value: Value
-        var help = ""
     }
 
     let selected: Value
-    var height: CGFloat = 24
     let pick: (Value) -> Void
     let segments: [Segment]
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var pill
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: zoomed(2)) {
             ForEach(segments, id: \.value) { segment in
                 let picked = segment.value == selected
                 Button { pick(segment.value) } label: {
                     Text(segment.title)
-                        .font(height < 28 ? .subheadline.weight(.medium) : .callout.weight(.medium))
+                        .font(.appSubheadline.weight(.medium))
                         .foregroundStyle(picked ? .primary : .secondary)
-                        .padding(.horizontal, height < 28 ? 11 : 14)
-                        .frame(height: height)
+                        .padding(.horizontal, zoomed(11))
+                        .frame(height: zoomed(24))
                         .background {
                             if picked {
                                 Capsule.pill(colorScheme)
@@ -161,26 +184,93 @@ struct Segments<Value: Hashable>: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.capsule)))
-                .help(segment.help)
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
-        .padding(2)
+        .padding(zoomed(2))
         .background(Capsule.track(colorScheme))
         // The pill slides; what it picks changes at once.
         .animation(Motion.settle, value: selected)
     }
 }
 
-/// The width of the Chat's sidebar, its divider's point not included.
-let sidebarWidth: CGFloat = 280
+/// The widths of the window's columns before its content: the sidebar's and the chat list's, the
+/// points of their dividers not included.
+@MainActor var navigationWidth: CGFloat { zoomed(247) }
+@MainActor var chatListWidth: CGFloat { zoomed(320) }
+/// From the window's leading edge to the divider before the Chat's content, both columns shown.
+@MainActor var sidebarWidth: CGFloat { navigationWidth + 1 + chatListWidth }
 
-/// The Chat's sidebar beside its content, a column of the window's height, up through the toolbar,
+/// The window's least width: the two columns, and 500 points for the content beside them.
+@MainActor var leastWindowWidth: CGFloat { zoomed(1070) }
+
+/// The height of the window's toolbar, where a column's title stands.
+let toolbarHeight: CGFloat = 52
+
+/// The window's least size under its toolbar: the design's at the size drawn, and no more than a
+/// screen of `room` has: at 125% the design's width is 1338 points, past a 1280-point screen.
+@MainActor
+func leastWindowSize(on room: CGSize?) -> CGSize {
+    let design = CGSize(width: leastWindowWidth, height: zoomed(600))
+    guard let room else { return design }
+    return CGSize(width: min(design.width, room.width), height: min(design.height, room.height - toolbarHeight))
+}
+
+/// Tells the room on its window's screen, as it comes into a window and as that changes.
+private struct ScreenReader: NSViewRepresentable {
+    let report: @MainActor (CGSize?) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader(report: report) }
+
+    func updateNSView(_ reader: Reader, context: Context) { reader.report = report }
+
+    final class Reader: NSView {
+        var report: @MainActor (CGSize?) -> Void
+
+        init(report: @escaping @MainActor (CGSize?) -> Void) {
+            self.report = report
+            super.init(frame: .zero)
+            // Observers by selector go as the view does.
+            for name in [NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(tell), name: name, object: nil)
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            tell()
+        }
+
+        @objc private func tell() {
+            let room = window?.screen?.visibleFrame.size
+            Task { @MainActor [report] in report(room) }
+        }
+    }
+}
+
+extension View {
+    /// `title` in the toolbar's row over the view, which holds nothing of its own there.
+    func toolbarTitle(leading: CGFloat = zoomed(18), @ViewBuilder _ title: () -> some View) -> some View {
+        overlay(alignment: .topLeading) {
+            title()
+                .lineLimit(1)
+                .padding(.leading, leading)
+                .frame(height: toolbarHeight)
+                .offset(y: -toolbarHeight)
+        }
+    }
+}
+
+/// A column beside its content, of the window's height, up through the toolbar,
 /// that slides away as the toolbar's button and ⌘B hide it. Hidden, it keeps its place in the
 /// window at no width, with what was typed in it and how far it scrolled; the keyboard leaves it.
 struct WithSidebar<Side: View, Content: View>: View {
     @Environment(AppState.self) private var state
     @FocusState private var focused: Bool
+    let width: CGFloat
     @ViewBuilder let side: Side
     @ViewBuilder let content: Content
 
@@ -188,14 +278,16 @@ struct WithSidebar<Side: View, Content: View>: View {
         let shown = state.showsSidebar
         HStack(spacing: 0) {
             HStack(spacing: 0) {
-                side.frame(width: sidebarWidth)
+                side.frame(width: width)
                 // Up through the toolbar, as far as the sidebar's background goes.
                 Divider().ignoresSafeArea(edges: .top)
             }
             .focused($focused)
             // Slides out at its leading edge as its column narrows.
             .frame(width: shown ? nil : 0, alignment: .trailing)
-            .clipped()
+            // Clipped at the window's top, not the toolbar's foot, which a column's surface and
+            // title reach past.
+            .mask { Rectangle().ignoresSafeArea(edges: .top) }
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
             content
@@ -255,7 +347,7 @@ extension AppState {
     }
 }
 
-/// Hides and shows the Chat's sidebar, as ⌘B does; the Server has none.
+/// Hides and shows the sidebar and the chat list, as ⌘B does.
 struct SidebarButton: View {
     @Environment(AppState.self) private var state
 
@@ -270,7 +362,6 @@ struct SidebarButton: View {
         .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.circle)))
         .accessibilityLabel(state.showsSidebar ? "Hide Sidebar" : "Show Sidebar")
         .help(state.showsSidebar ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)")
-        .disabled(state.section == .server)
     }
 }
 
@@ -286,22 +377,22 @@ extension AppState {
     var serverTitle: String {
         if installer.running {
             return switch installer.work {
-            case .removal: "Deleting…"
-            case .check where installer.progress == nil: "Checking…"
-            default: "Downloading…"
+            case .removal: String(localized: "Deleting…")
+            case .check where installer.progress == nil: String(localized: "Checking…")
+            default: String(localized: "Downloading…")
             }
         }
-        guard let name = server.model.map(catalog.name(of:)) else { return "Server" }
+        guard let name = server.model.map(catalog.name(of:)) else { return String(localized: "Server") }
         switch server.phase {
         case .starting, .ready, .stopping: return name
-        case .stopped, .failed: return "Server"
+        case .stopped, .failed: return String(localized: "Server")
         }
     }
 }
 
-/// The Server, at the toolbar's end: a light and the model that runs, or the word Server while
-/// none does; a spinner while one starts, the download's ring while one comes. It opens the
-/// Server, and shows picked while the Server shows, as the switch's segments do.
+/// The Server, at the toolbar's end while the sidebar is hidden: a light and the model that runs,
+/// or the word Server while none does; a spinner while one starts, the download's ring while one
+/// comes. It opens the Server, and shows picked while the Server shows.
 struct ServerButton: View {
     @Environment(AppState.self) private var state
     @Environment(\.colorScheme) private var colorScheme
@@ -310,7 +401,7 @@ struct ServerButton: View {
         let selected = state.section == .server
         Button { state.section = .server } label: {
             HStack(spacing: 7) {
-                indicator
+                ServerIndicator(ring: 11, light: 6)
                     .frame(width: 12, height: 12)
                 // Cut at its end: a name cut in its middle keeps its first and last words and cuts
                 // the model away ("DeepSeek-…-4bit-DWQ").
@@ -319,7 +410,7 @@ struct ServerButton: View {
                     .truncationMode(.tail)
                     .frame(maxWidth: 220)
             }
-            .font(.callout.weight(.medium))
+            .font(.system(size: 14, weight: .medium))
             .foregroundStyle(selected ? .primary : .secondary)
             .padding(.horizontal, 12)
             .frame(height: 28)
@@ -337,28 +428,10 @@ struct ServerButton: View {
         .accessibilityValue(state.downloadStatus ?? state.status)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-
-    @ViewBuilder private var indicator: some View {
-        if state.installer.running {
-            if let progress = state.installer.progress, progress.total > 0 {
-                Ring(fraction: progress.fraction, tint: Color.splash, size: 11)
-            } else {
-                ProgressView().controlSize(.mini)
-            }
-        } else {
-            switch state.serverStatus.look {
-            case .loading: ProgressView().controlSize(.mini)
-            case .on: Light()
-            case .asleep: Light(color: .splash.opacity(0.4))
-            case .failed: Light(color: .red)
-            case .off: Light(color: .secondary.opacity(0.5))
-            }
-        }
-    }
 }
 
 extension Capsule {
-    /// The well the switch's segments and the Server's button sit in.
+    /// The well the drawer's segments and the Server's button sit in.
     static func track(_ scheme: ColorScheme) -> some View {
         Capsule().fill(.primary.opacity(scheme == .dark ? 0.08 : 0.06))
     }
@@ -375,9 +448,10 @@ extension Capsule {
 /// where it failed, gray while none runs.
 struct Light: View {
     var color = Color.splash
+    var size = zoomed(6)
 
     var body: some View {
-        Circle().fill(color).frame(width: 6, height: 6)
+        Circle().fill(color).frame(width: size, height: size)
     }
 }
 
@@ -391,20 +465,20 @@ struct Figure: View {
     var help = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+        VStack(alignment: .leading, spacing: zoomed(2)) {
+            HStack(alignment: .firstTextBaseline, spacing: zoomed(3)) {
                 Text(value ?? "–")
-                    .font(.system(size: compact ? 15 : 22, weight: .medium))
+                    .font(.system(size: compact ? zoomed(15) : zoomed(22), weight: .medium))
                     .foregroundStyle(value == nil ? .tertiary : .primary)
                     .monospacedDigit()
                     // In place: a rolling or fading figure is redrawn on the CPU in every frame
                     // of its animation, some 35 frames a poll.
                     .contentTransition(.identity)
                 if let unit, value != nil {
-                    Text(unit).font(compact ? .subheadline : .callout).foregroundStyle(.secondary)
+                    Text(unit).font(compact ? .appSubheadline : .appCallout).foregroundStyle(.secondary)
                 }
             }
-            Text(caption).font(.subheadline).foregroundStyle(.secondary)
+            Text(caption).font(.appSubheadline).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,8 +520,8 @@ enum Format {
     static func latency(_ duration: Duration) -> (String, String) {
         // Rounded first, so that 999.7 ms reads 1.0 s.
         let milliseconds = (Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15).rounded()
-        return milliseconds < 1000 ? (whole(milliseconds), "ms")
-            : ((milliseconds / 1000).formatted(.number.precision(.fractionLength(1))), "s")
+        return milliseconds < 1000 ? (whole(milliseconds), String(localized: "ms"))
+            : ((milliseconds / 1000).formatted(.number.precision(.fractionLength(1))), String(localized: "s"))
     }
 
     /// A figure and its unit, as `size` and `memory` say it: 4.3 and GB.
@@ -460,8 +534,8 @@ enum Format {
     static func seconds(_ seconds: Double) -> String {
         // Rounded first, so that 9.96 s reads 10s.
         let tenths = (seconds * 10).rounded() / 10
-        if tenths < 10 { return "\(tenths.formatted(.number.precision(.fractionLength(1))))s" }
+        if tenths < 10 { return String(localized: "\(tenths.formatted(.number.precision(.fractionLength(1))))s") }
         let whole = Int(seconds.rounded())
-        return whole < 60 ? "\(whole)s" : "\(whole / 60)m \(whole % 60)s"
+        return whole < 60 ? String(localized: "\(whole)s") : String(localized: "\(whole / 60)m \(whole % 60)s")
     }
 }

@@ -65,26 +65,27 @@ struct PopupList: View {
                 rows
             }
         }
-        .padding(5)
-        .frame(minWidth: 200, alignment: .leading)
+        .padding(zoomed(6))
+        .font(.appBody)
+        .frame(minWidth: zoomed(250), alignment: .leading)
         .fixedSize()
-        .background(Self.ground, in: .rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
+        .background(Self.ground, in: .rect(cornerRadius: zoomed(16)))
+        .overlay { RoundedRectangle(cornerRadius: zoomed(16)).strokeBorder(.separator) }
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: zoomed(2)) {
             if let header {
                 Text(header)
-                    .font(.callout)
+                    .font(.appCallout)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 4)
-                    .padding(.bottom, 3)
+                    .padding(.horizontal, zoomed(12))
+                    .padding(.top, zoomed(8))
+                    .padding(.bottom, zoomed(4))
             }
             ForEach(items) { item in
                 if item.separated {
-                    Divider().padding(.horizontal, 8).padding(.vertical, 4)
+                    Divider().padding(.horizontal, zoomed(8)).padding(.vertical, zoomed(4))
                 }
                 PopupRow(item: item, chosen: item.id == chosen, highlighted: $highlighted) { choose(item.id) }
                     .id(item.id)
@@ -108,29 +109,29 @@ private struct PopupRow: View {
 
     var body: some View {
         Button(action: choose) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: zoomed(12)) {
+                HStack(spacing: zoomed(8)) {
                     Text(item.title)
                     if let badge = item.badge {
                         Text(badge)
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, zoomed(6))
                             .padding(.vertical, 1)
-                            .background(.quaternary, in: .rect(cornerRadius: 5))
+                            .background(.quaternary, in: .rect(cornerRadius: zoomed(5)))
                     }
                 }
-                Spacer(minLength: 16)
+                Spacer(minLength: zoomed(16))
                 Image(systemName: "checkmark")
-                    .font(.callout.weight(.semibold))
+                    .font(.appCallout.weight(.semibold))
                     .foregroundStyle(.tint)
                     .opacity(chosen ? 1 : 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, zoomed(12))
+            .padding(.vertical, zoomed(11))
             // Concentric with the panel's corners.
-            .background(.quaternary.opacity(highlighted == item.id ? 0.75 : 0), in: .rect(cornerRadius: 7))
-            .contentShape(.rect(cornerRadius: 7))
+            .background(.quaternary.opacity(highlighted == item.id ? 0.75 : 0), in: .rect(cornerRadius: zoomed(10)))
+            .contentShape(.rect(cornerRadius: zoomed(10)))
         }
         .buttonStyle(.plain)
         .disabled(item.disabled)
@@ -174,9 +175,9 @@ final class Popup {
         let screen = window.screen?.visibleFrame ?? .infinite
         // Taller than the room on the control's roomier side, or than some twelve items, its items
         // scroll in that height, less the panel's padding.
-        let room = min(max(control.minY - screen.minY, screen.maxY - control.maxY) - 14, 400)
+        let room = min(max(control.minY - screen.minY, screen.maxY - control.maxY) - 14, zoomed(520))
         if size.height > room {
-            list.height = room - 10
+            list.height = room - zoomed(12)
             host = NSHostingView(rootView: list)
             size = host.fittingSize
         }

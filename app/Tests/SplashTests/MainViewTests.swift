@@ -29,7 +29,7 @@ struct MainViewTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         state.showsSidebar = true
         _ = NSApplication.shared
-        let window = NSWindow(contentViewController: NSHostingController(rootView: WithSidebar {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: WithSidebar(width: sidebarWidth) {
             TextField("Search", text: .constant(""))
         } content: {
             Color.clear
@@ -158,7 +158,7 @@ extension MainViewTests {
         for step in ["loaded", "warm"] { FileManager.default.createFile(atPath: fake.root.appending(path: step).path, contents: nil) }
         state.start("unsloth/flint-GGUF:UD-Q4_K_XL")
         try await waitFor(state.server.phase == .ready, "ready")
-        let window = await Snapshot.window(MenuBarPanel().environment(state), size: CGSize(width: 300, height: 400), appearance: .aqua)
+        let window = await Snapshot.window(MenuBarPanel().environment(state), size: CGSize(width: 340, height: 520), appearance: .aqua)
         defer { window.orderOut(nil) }
         pump(0.5)
         /// The window drawn now, at once, so that the frames come some 20 ms apart.
@@ -173,7 +173,7 @@ extension MainViewTests {
         /// and gives the frames drawn after, and the one once the panel has stopped changing.
         func toggle() throws -> (before: Data, drawn: [Data], after: Data) {
             let before = try picture()
-            let row = NSPoint(x: 150, y: 106 + window.frame.height - closed)
+            let row = NSPoint(x: 170, y: 158 + window.frame.height - closed)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
                     with: type, location: row, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

@@ -2,34 +2,70 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The width of the Server screen's column.
-private let column: CGFloat = 640
+@MainActor private var column: CGFloat { zoomed(790) }
 
-/// The Server screen, where the window opens: the models on this Mac to pick from, how they
-/// start, the suggested ones this Mac can run to download, and, under them all, what runs with
-/// Start, Stop and Switch. Models start and change here, from the menu bar's panel
-/// (`MenuBarPanel`) and from the composer (`EngineSlot`), with the same launch options and by the
-/// same rule (`AppState.canStart`).
+/// The Server screen, where the window opens: over the page, a card of the model running or picked
+/// with what to do next, Start, Stop or Switch; on the page, the models on this Mac to pick from
+/// where there are several, how they start, and the suggested ones this Mac can run to download.
+/// Models start and change here, from the menu bar's panel (`MenuBarPanel`), from the composer
+/// (`EngineSlot`) and from a chat, with the same launch options and by the same rule
+/// (`AppState.canStart`).
 struct ServerView: View {
     @Environment(AppState.self) private var state
-    @State private var customModel = false
     /// For pictures of the screen: the launch options' Advanced group and the request log open.
     var advanced = false
+    /// Whether the page is too short to keep the card over it, as in a low window with the drawer
+    /// open: the card then scrolls with the page, which it would leave no room.
+    @State private var short = false
 
     var body: some View {
+        let card = !state.installed.isEmpty || state.server.running
         GroupedPage(column: column) {
-            ServerSections(advanced: advanced, customModel: $customModel)
+            if card && short { ServerHero() }
+            ServerSections(advanced: advanced)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !state.installed.isEmpty || state.server.running {
-                VStack(spacing: 0) {
-                    Divider()
-                    ControlBar()
-                }
-                .background(.bar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if card && !short {
+                ServerHero()
+                    .padding(.horizontal, Grouped.margin)
+                    .padding(.vertical, zoomed(20))
+                    .frame(maxWidth: column)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.contentSurface)
             }
         }
+        // The card, some 220 points, and as much again for the page under it.
+        .onGeometryChange(for: Bool.self) { $0.size.height < zoomed(440) } action: { short = $0 }
+        // Past the toolbar's buttons at the window's start where the sidebar is hidden.
+        .toolbarTitle(leading: state.showsSidebar ? zoomed(18) : 128) {
+            Text("Models").font(.appHeadline).accessibilityAddTraits(.isHeader)
+        }
+        .toolbarLine()
         .onAppear { state.refresh() }
-        .sheet(isPresented: $customModel) { CustomModelSheet() }
+        .sheet(isPresented: Bindable(state).asksForModel) { CustomModelSheet() }
+    }
+}
+
+extension AppState {
+    /// What is said of the files added to `model`: its vision projector, which Text only leaves out
+    /// of the start, and its draft.
+    func fileWords(of model: String) -> [String?] {
+        let files = modelFiles[model]
+        return [files?.projector.map { _ in settings(for: model).textOnly ? String(localized: "projector off (Text only)")
+            : String(localized: "with projector") },
+                files?.draft.map { _ in String(localized: "with draft") }]
+    }
+
+    /// Asks for model files on this Mac: a GGUF file, or the folder of an MLX or GGUF model.
+    func addLocalFromPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = [.folder] + (UTType(filenameExtension: "gguf").map { [$0] } ?? [])
+        panel.prompt = String(localized: "Add")
+        panel.message = String(localized: "Choose a GGUF file, or the folder of an MLX or GGUF model.")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        addLocal(url)
     }
 }
 
@@ -40,8 +76,6 @@ struct ServerView: View {
 private struct ServerSections: View {
     @Environment(AppState.self) private var state
     let advanced: Bool
-    /// Whether the sheet for another model from Hugging Face shows.
-    @Binding var customModel: Bool
 
     var body: some View {
         let suggestions = state.catalog.suggestions(memory: Catalog.memory)
@@ -52,6 +86,8 @@ private struct ServerSections: View {
         let first = state.installed.isEmpty
         let failed = if case .failed = state.server.phase { true } else { false }
         let warming = state.server.phase == .starting && state.server.step == .warming
+        // A download of the model the card over the page names shows its progress there.
+        let downloadRow = state.installer.running && state.installer.model != ServerHero.model(of: state)
         Group {
             if state.server.phase == .ready {
                 ActivitySection(advanced: advanced)
@@ -59,36 +95,35 @@ private struct ServerSections: View {
             // A model its check for updates is giving its tower or draft says so in the download's row.
             let awaitingVision = state.awaitingVision.filter { $0.id != state.installer.model }
             let awaitingDraft = state.awaitingDraft.filter { $0.id != state.installer.model }
-            if first || failed || warming || state.installer.failure != nil || state.installer.finished != nil
-                || state.installer.running || state.keyProblem != nil || !awaitingVision.isEmpty || !awaitingDraft.isEmpty {
+            if first || failed || state.installer.failure != nil || state.installer.finished != nil
+                || downloadRow || state.keyProblem != nil || !awaitingVision.isEmpty || !awaitingDraft.isEmpty {
                 GroupedSection {
                     if let problem = state.keyProblem {
-                        NoticeRow(title: "Splash can’t use its API key",
-                                  message: "The Keychain says: \(problem) Allow Splash to use it, then try again.",
-                                  action: ("Try Again", state.retryKey))
+                        NoticeRow(title: String(localized: "Splash can’t use its API key"),
+                                  message: String(localized: "The Keychain says: \(problem) Allow Splash to use it, then try again."),
+                                  action: (String(localized: "Try Again"), state.retryKey))
                     }
                     if case .failed(let message) = state.server.phase, let model = state.server.model {
                         // What its failure says would help: a start that would fit, or, for files on
                         // this Mac Splash can't serve, the start without the projector or draft
                         // chosen for them, else taking them off the list.
-                        NoticeRow(title: "\(state.displayName(of: model)) ran into a problem", message: message,
+                        NoticeRow(title: String(localized: "\(state.displayName(of: model)) ran into a problem"), message: message,
                                   log: .server, dismiss: state.server.dismissFailure,
                                   action: state.server.remedy.map { remedy in (remedy.title, { state.retry(model, with: remedy) }) })
                     }
-                    if warming { WarmupRow() }
                     if let failure = state.installer.failure {
                         let name = state.displayName(of: failure.model)
                         switch state.installer.work {
                         case .download:
-                            NoticeRow(title: "\(name) couldn’t download", message: failure.message, log: .downloads,
+                            NoticeRow(title: String(localized: "\(name) couldn’t download"), message: failure.message, log: .downloads,
                                       dismiss: state.installer.dismissFailure,
-                                      action: ("Download Again", { state.download(failure.model) }))
+                                      action: (String(localized: "Download Again"), { state.download(failure.model) }))
                         case .check:
-                            NoticeRow(title: "Splash couldn’t check \(name) for updates", message: failure.message,
+                            NoticeRow(title: String(localized: "Splash couldn’t check \(name) for updates"), message: failure.message,
                                       log: .downloads, dismiss: state.installer.dismissFailure,
-                                      action: ("Check Again", { state.checkForUpdates(failure.model) }))
+                                      action: (String(localized: "Check Again"), { state.checkForUpdates(failure.model) }))
                         case .removal:
-                            NoticeRow(title: "Splash couldn’t delete \(name)", message: failure.message, log: .downloads,
+                            NoticeRow(title: String(localized: "Splash couldn’t delete \(name)"), message: failure.message, log: .downloads,
                                       dismiss: state.installer.dismissFailure)
                         }
                     }
@@ -98,45 +133,42 @@ private struct ServerSections: View {
                     ForEach(awaitingVision) { model in
                         // One download at a time, and the model that runs is updated once stopped.
                         let serving = state.serving(model.id)
-                        NoticeRow(quietSymbol: "photo", title: "\(state.displayName(of: model.id)) is installed text only",
-                                  message: "Splash serves its images now. \(serving ? "Stop it, then update" : "Update") it to add its vision tower.",
+                        NoticeRow(quietSymbol: "photo", title: String(localized: "\(state.displayName(of: model.id)) is installed text only"),
+                                  message: serving ? String(localized: "Splash serves its images now. Stop it, then update it to add its vision tower.")
+                                      : String(localized: "Splash serves its images now. Update it to add its vision tower."),
                                   action: serving || !state.ready || state.installer.running
-                                      ? nil : ("Update", { state.checkForUpdates(model.id) }))
+                                      ? nil : (String(localized: "Update"), { state.checkForUpdates(model.id) }))
                     }
                     ForEach(awaitingDraft) { model in
                         let serving = state.serving(model.id)
-                        NoticeRow(quietSymbol: "hare", title: "\(state.displayName(of: model.id)) uses an older draft",
-                                  message: "Splash has a new draft for it that accepts more tokens a step. \(serving ? "Stop it, then update" : "Update") it to download the draft.",
+                        NoticeRow(quietSymbol: "hare", title: String(localized: "\(state.displayName(of: model.id)) uses an older draft"),
+                                  message: serving ? String(localized: "Splash has a new draft for it that accepts more tokens a step. Stop it, then update it to download the draft.")
+                                      : String(localized: "Splash has a new draft for it that accepts more tokens a step. Update it to download the draft."),
                                   action: serving || !state.ready || state.installer.running
-                                      ? nil : ("Update", { state.checkForUpdates(model.id) }))
+                                      ? nil : (String(localized: "Update"), { state.checkForUpdates(model.id) }))
                     }
-                    if state.installer.running { DownloadRow() }
+                    if downloadRow { DownloadRow() }
                 } header: {
                     if first { welcome }
                 }
             }
             if !first {
-                GroupedSection {
-                    ForEach(state.installed) { ModelRow(model: $0) }
-                } header: {
-                    SectionTitle(text: "Models on This Mac")
-                } footer: {
-                    otherModels
+                // One model is the card's over the page; several are listed to pick from.
+                if state.installed.count > 1 {
+                    GroupedSection {
+                        ForEach(state.installed) { ModelRow(model: $0) }
+                    } header: {
+                        SectionTitle(text: String(localized: "Models on This Mac"))
+                    }
                 }
                 LaunchOptions(advanced: advanced)
             }
-            GroupedSection {
-                ForEach(available, id: \.id) { variant in
-                    SuggestedRow(variant: variant, recommended: variant == suggestions.first,
-                                 lead: first && !state.installer.running && !state.findingCachedModels && variant == suggestions.first)
-                }
-            } header: {
-                if !available.isEmpty { SectionTitle(text: "Available to Download") }
-            } footer: {
-                if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
-                    Text("The suggested models need a Mac with at least \(minimum) GB of memory; this one has \(Catalog.memory) GB.")
-                }
-                if first { otherModels }
+            Suggestions(variants: available, best: suggestions.first, first: first)
+            if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
+                Text("The suggested models need a Mac with at least \(minimum) GB of memory; this one has \(Catalog.memory) GB.")
+                    .font(.appSubheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, Grouped.inset)
             }
         }
         .transition(Motion.comingAndGoing)
@@ -164,89 +196,137 @@ private struct ServerSections: View {
         var family: ModelFamily
     }
 
-    /// Ways to models the list doesn't offer: one from Hugging Face by its ID, or files on this Mac.
-    private var otherModels: some View {
-        HStack(spacing: 4) {
-            Button("Download Another Model…") { customModel = true }
-                .disabled(state.installer.running || !state.ready)
-            Button("Add Model from This Mac…", action: addLocal)
-                .disabled(!state.ready)
-        }
-        .buttonStyle(.hover)
-        .foregroundStyle(.tint)
-        .padding(.leading, -6)
-    }
-
-    /// Asks for model files on this Mac: a GGUF file, or the folder of an MLX or GGUF model.
-    private func addLocal() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowedContentTypes = [.folder] + (UTType(filenameExtension: "gguf").map { [$0] } ?? [])
-        panel.prompt = "Add"
-        panel.message = "Choose a GGUF file, or the folder of an MLX or GGUF model."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        state.addLocal(url)
-    }
-
     /// The screen's heading before a model is on this Mac, while the ones other tools left are
     /// looked for and after.
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: zoomed(4)) {
             Text("Welcome to Splash")
-                .font(.title2.weight(.semibold))
+                .font(.appTitle.weight(.semibold))
                 .foregroundStyle(.primary)
             if state.findingCachedModels {
-                HStack(spacing: 6) {
+                HStack(spacing: zoomed(6)) {
                     ProgressView().controlSize(.small)
                     Text("Looking for models already on this Mac…")
                 }
-                .font(.body)
+                .font(.appBody)
                 .foregroundStyle(.secondary)
             } else {
                 Text("Splash runs AI models privately on this Mac. Download one to get started.")
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(.secondary)
             }
         }
         .textCase(nil)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
+        .padding(.top, zoomed(12))
+        .padding(.bottom, zoomed(16))
     }
 }
 
-/// Under the screen, in two lines: the model running, or the one picked, and what it does, with
-/// what to do next: start it or try again, cancel, stop, switch to the one picked, restart with
-/// changed options, open a coding agent, or chat.
-private struct ControlBar: View {
+/// Over the page, the model running, or the one picked: the mark showing what the server does,
+/// its name and state, what it is or what it is doing, and what to do next: start it or try
+/// again, cancel, stop, switch to the one picked, restart with changed options, open a coding
+/// agent, or chat. Under them, how far its download or its start's warm-up is.
+private struct ServerHero: View {
     @Environment(AppState.self) private var state
+    /// Whether the question to delete the model asks.
+    @State private var deleting = false
+
+    /// The model the card names.
+    static func model(of state: AppState) -> String? {
+        state.server.running ? state.server.model : state.selection
+    }
 
     var body: some View {
         let server = state.server
-        let model = server.running ? server.model : state.selection
-        HStack(spacing: 12) {
-            StatusMark(look: look, since: server.since)
-            VStack(alignment: .leading, spacing: 2) {
-                // At its end, as the Server button cuts the model's name.
-                Text(model.map(state.displayName(of:)) ?? "")
-                    .font(.headline)
-                    .truncationMode(.tail)
-                detail
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+        let model = Self.model(of: state)
+        let installed = state.installed.first { $0.id == model }
+        VStack(alignment: .leading, spacing: zoomed(16)) {
+            Group {
+                // A server's buttons have their own line, under the name, from its start to its
+                // stop, whichever show: Switch to another model picked left the name no room
+                // beside them, and a card that grew only then moved the page at each pick.
+                if server.running {
+                    stacked(model, installed)
+                } else {
+                    // One line, unless it would cut the name short.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) {
+                            HStack(spacing: zoomed(18)) { identity(model, installed) }
+                            Spacer(minLength: zoomed(16))
+                            HStack(spacing: zoomed(10)) {
+                                actions.fixedSize()
+                                menu(installed)
+                            }
+                        }
+                        stacked(model, installed)
+                    }
+                }
             }
-            Spacer()
-            actions.fixedSize()
+            // As tall as the two lines, whichever layout shows, so that a start, a stop or a
+            // switch moves nothing under the card: 68 points of mark, 16 between and 44 of button.
+            .frame(minHeight: zoomed(128))
+            .lineLimit(1)
+            .controlSize(.large)
+            if server.phase == .starting && server.step == .warming { WarmupRow() }
+            if state.installer.running && state.installer.model == model { DownloadRow() }
         }
-        .lineLimit(1)
-        .controlSize(.large)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: column - 40)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
+        .padding(zoomed(26))
+        .background {
+            RoundedRectangle(cornerRadius: zoomed(20)).fill(.quaternary.opacity(0.35))
+            RoundedRectangle(cornerRadius: zoomed(20))
+                .fill(LinearGradient(colors: [Color.splash.opacity(0.12), .clear], startPoint: .topLeading, endPoint: .center))
+        }
+        .overlay { RoundedRectangle(cornerRadius: zoomed(20)).strokeBorder(Color.splash.opacity(0.25)) }
         // Its words and buttons change at once, as a control's title does: cross-faded as the
         // server's stage changed the window (`MainView`), the old ones drew over the new.
         .transaction { $0.animation = nil }
+    }
+
+    /// The mark, the model's name and state, and the line under them.
+    @ViewBuilder private func identity(_ model: String?, _ installed: InstalledModel?) -> some View {
+        MarkBadge(size: zoomed(68))
+        VStack(alignment: .leading, spacing: zoomed(6)) {
+            HStack(spacing: zoomed(12)) {
+                // At its end, as the Server button cuts the model's name.
+                Text(model.map(state.displayName(of:)) ?? "")
+                    .font(.appTitle.weight(.bold))
+                    .truncationMode(.tail)
+                pill.fixedSize()
+            }
+            detail(installed)
+                .font(.appCallout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The name and its menu, the buttons on a line under them, at the name's edge.
+    private func stacked(_ model: String?, _ installed: InstalledModel?) -> some View {
+        VStack(alignment: .leading, spacing: zoomed(16)) {
+            HStack(spacing: zoomed(18)) {
+                identity(model, installed)
+                Spacer(minLength: 0)
+                menu(installed)
+            }
+            HStack(spacing: zoomed(10)) { actions.fixedSize() }
+                .padding(.leading, zoomed(68) + zoomed(18))
+        }
+    }
+
+    @ViewBuilder private func menu(_ installed: InstalledModel?) -> some View {
+        if let installed {
+            Menu {
+                ModelActions(model: installed, deleting: $deleting)
+            } label: {
+                Image(systemName: "ellipsis").frame(width: zoomed(36), height: zoomed(36)).contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.hover)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Model Actions")
+            .accessibilityLabel("Model Actions")
+            .modifier(DeletionQuestion(model: installed, deleting: $deleting))
+        }
     }
 
     /// Whether the model picked is the one that failed, so that Start tries it again.
@@ -254,38 +334,61 @@ private struct ControlBar: View {
         if case .failed = state.server.phase { state.server.model == state.selection } else { false }
     }
 
-    /// Whether the server's failure is of another model than the one the bar names, which then
+    /// Whether the server's failure is of another model than the one the card names, which then
     /// shows as not running.
     private var othersFailure: Bool {
         if case .failed = state.server.phase { !failedPicked } else { false }
     }
 
-    private var look: MarkLook { othersFailure ? .off : state.serverStatus.look }
+    /// The server's state in a word or two, beside the name.
+    private var pill: some View {
+        let on = !othersFailure && state.serverStatus.look != .off && state.serverStatus.look != .failed
+        return HStack(spacing: zoomed(5)) {
+            Light(color: on ? .splash : state.serverStatus.look == .failed && !othersFailure ? .red : .secondary.opacity(0.5))
+            Text(othersFailure ? String(localized: "Not running") : state.serverStatus.phrase)
+        }
+        .font(.appCaption.weight(.medium))
+        .foregroundStyle(on ? AnyShapeStyle(Color.splash) : AnyShapeStyle(.secondary))
+        .padding(.horizontal, zoomed(11))
+        .padding(.vertical, zoomed(4))
+        .background(on ? AnyShapeStyle(Color.splash.opacity(0.12)) : AnyShapeStyle(.quaternary.opacity(0.6)), in: .capsule)
+    }
 
-    @ViewBuilder private var detail: some View {
+    /// While it starts, the step; while it serves, where; else what the model is and its size.
+    @ViewBuilder private func detail(_ installed: InstalledModel?) -> some View {
         let server = state.server
         switch server.phase {
         case .starting:
             // The step, with its seconds once it takes long enough to wonder about.
-            let step = server.step.rawValue
+            let step = server.step.title
             TimelineView(.periodic(from: server.stepSince, by: 1)) { context in
                 let seconds = Int(context.date.timeIntervalSince(server.stepSince))
                 Text(seconds < 3 ? "\(step)…" : "\(step) · \(seconds)s").monospacedDigit()
             }
             .help(server.step.note ?? "")
         case .ready where !server.recovering:
-            HStack(spacing: 4) {
-                Text(verbatim: "\(server.serving.rawValue) · Port \(server.settings.port)")
+            HStack(spacing: zoomed(4)) {
+                Text(server.asleep ? "\(server.serving.title) · " + String(localized: "Port \(String(server.settings.port))")
+                        : String(localized: "Port \(String(server.settings.port))"))
+                    .fixedSize()
                     .help(server.asleep ? "It freed its memory while idle and loads again with the next message." : "")
                 CopyButton(copy: state.copyAPIAddress)
                     .buttonStyle(.hover)
                     .help("Copy API Address: \(state.apiAddress)")
                     .accessibilityLabel("Copy API Address")
+                AgentsPopup()
+                    .foregroundStyle(.primary)
             }
-        case .failed where othersFailure:
-            Text("Not running")
         default:
-            Text(state.serverStatus.phrase)
+            let about = installed.map { installed in
+                ([state.catalog.about(of: installed.id).map(Catalog.localized),
+                  installed.missing ? String(localized: "Not found") : installed.bytes.map(Format.size)]
+                 + state.fileWords(of: installed.id))
+                    .compactMap { $0 }.joined(separator: " · ")
+            } ?? ""
+            Text(about.isEmpty ? installed?.id ?? "" : about)
+                .truncationMode(.middle)
+                .help(installed?.id ?? "")
         }
     }
 
@@ -294,31 +397,32 @@ private struct ControlBar: View {
         switch server.phase {
         case .stopped, .failed:
             Button { if let model = state.selection { state.start(model) } } label: {
-                Text(failedPicked ? "Try Again" : "Start").frame(maxWidth: 240)
+                Text(failedPicked ? "Try Again" : "Start").frame(minWidth: zoomed(44), maxWidth: zoomed(180))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.primary)
             .disabled(!(state.selection.map(state.canStart) ?? false))
         case .starting:
-            LateButton(title: "Cancel") { state.stop() }
+            LateButton(title: String(localized: "Cancel")) { state.stop() }
         case .stopping:
-            if server.next != nil { LateButton(title: "Cancel") { state.stop() } }
+            if server.next != nil { LateButton(title: String(localized: "Cancel")) { state.stop() } }
         case .ready:
             if let selection = state.selection, selection != server.model {
                 Button("Stop") { state.stop() }
+                    .buttonStyle(.soft)
                 Button { state.start(selection) } label: {
-                    Text("Switch to \(state.displayName(of: selection))").frame(maxWidth: 240)
+                    Text("Switch to \(state.displayName(of: selection))").frame(maxWidth: zoomed(180))
                 }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .disabled(!state.canStart(selection))
             } else {
-                AgentsPopup()
                 Button("Stop") { state.stop() }
+                    .buttonStyle(.soft)
                 if state.optionsChanged, let model = server.model {
                     Button("Restart to Apply") { state.start(model) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .disabled(!state.canStart(model))
                 } else {
-                    Button("Open Chat") { state.section = .chat }.buttonStyle(.borderedProminent)
+                    Button("Open Chat") { state.section = .chat }.buttonStyle(.primary)
                 }
             }
         }
@@ -334,6 +438,7 @@ private struct LateButton: View {
 
     var body: some View {
         Button(title) { if armed { action() } }
+            .buttonStyle(.soft)
             .task {
                 try? await Task.sleep(for: .milliseconds(500))
                 armed = true
@@ -353,7 +458,7 @@ private struct ActivitySection: View {
             RequestLog(requests: state.server.requests, totals: RequestLog.totals(state.server.activity, requests: state.server.requests),
                        open: advanced)
         } header: {
-            SectionTitle(text: "Activity")
+            SectionTitle(text: String(localized: "Activity"))
         }
     }
 }
@@ -368,15 +473,15 @@ private struct ActivityFigures: View {
         let latency = activity.firstToken.map(Format.latency)
         let memory = activity.memory.map { Format.parts(Format.memory($0)) }
         HStack(spacing: 0) {
-            Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "Answering",
-                   help: "Average since the model started")
-            Figure(value: activity.reading.map(Format.whole), unit: "tok/s", caption: "Reading prompts",
-                   help: "Average since the model started")
-            Figure(value: latency?.0, unit: latency?.1, caption: "To first token", help: "Median since the model started")
-            Figure(value: context.map(ContextLength.figure), caption: "Context limit", help: "The tokens a conversation can hold")
-            Figure(value: memory?.0, unit: memory?.1, caption: "Memory", help: "What the engine holds in memory now")
+            Figure(value: activity.generation.map(Format.whole), unit: String(localized: "tok/s"), caption: String(localized: "Answering"),
+                   help: String(localized: "Average since the model started"))
+            Figure(value: activity.reading.map(Format.whole), unit: String(localized: "tok/s"), caption: String(localized: "Reading prompts"),
+                   help: String(localized: "Average since the model started"))
+            Figure(value: latency?.0, unit: latency?.1, caption: String(localized: "To first token"), help: String(localized: "Median since the model started"))
+            Figure(value: context.map(ContextLength.figure), caption: String(localized: "Context limit"), help: String(localized: "The tokens a conversation can hold"))
+            Figure(value: memory?.0, unit: memory?.1, caption: String(localized: "Memory"), help: String(localized: "What the engine holds in memory now"))
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, zoomed(6))
         .animation(Motion.settle, value: activity)
     }
 }
@@ -389,25 +494,25 @@ struct RequestLog: View {
     @State var open = false
 
     var body: some View {
-        DisclosureRow(title: "Requests", open: $open, detail: totals)
+        DisclosureRow(title: String(localized: "Requests"), open: $open, detail: totals)
         if open {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if requests.isEmpty {
-                        Text("No requests yet.").font(.callout).foregroundStyle(.tertiary).frame(height: 22)
+                        Text("No requests yet.").font(.appCallout).foregroundStyle(.tertiary).frame(height: zoomed(22))
                     }
                     ForEach(requests) { request in
                         RequestRow(request: request)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+                .padding(zoomed(10))
             }
-            .frame(height: 180)
+            .frame(height: zoomed(180))
             .defaultScrollAnchor(.top, for: .alignment)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: zoomed(8)))
         }
     }
 
@@ -418,9 +523,10 @@ struct RequestLog: View {
     static func totals(_ activity: Server.Activity, requests: [ServedRequest]) -> String? {
         guard activity.served > 0 || !requests.isEmpty else { return nil }
         let running = requests.count(where: \.running)
-        var parts = [activity.served.formatted(), "\(Format.count(activity.generated)) tokens out", "\(Format.count(activity.read)) in"]
-        if activity.cached > 0 { parts.append("\(Format.count(activity.cached)) cached") }
-        if running > 0 { parts.append("\(running) running") }
+        var parts = [activity.served.formatted(), String(localized: "\(Format.count(activity.generated)) tokens out"),
+                     String(localized: "\(Format.count(activity.read)) in")]
+        if activity.cached > 0 { parts.append(String(localized: "\(Format.count(activity.cached)) cached")) }
+        if running > 0 { parts.append(String(localized: "\(running) running")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -434,8 +540,8 @@ private struct RequestRow: View {
     let request: ServedRequest
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(request.time).font(.subheadline).foregroundStyle(.tertiary).frame(width: 56, alignment: .leading)
+        HStack(spacing: zoomed(8)) {
+            Text(request.time).font(.appSubheadline).foregroundStyle(.tertiary).frame(width: zoomed(56), alignment: .leading)
             if let end = request.end {
                 switch end.outcome {
                 case .cancelled:
@@ -443,7 +549,7 @@ private struct RequestRow: View {
                 case .retried:
                     Text("Run again after the engine restart").foregroundStyle(.secondary)
                 case .error:
-                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.system(size: 11))
+                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.system(size: zoomed(11)))
                     Text(end.message ?? "").foregroundStyle(.secondary)
                 case .done, .started:
                     Text(tokens(end.output ?? 0))
@@ -467,10 +573,10 @@ private struct RequestRow: View {
                 }
             }
         }
-        .font(.callout)
+        .font(.appCallout)
         .monospacedDigit()
         .lineLimit(1)
-        .frame(height: 22)
+        .frame(height: zoomed(22))
         .help(request.end?.raw ?? "")
         .contextMenu {
             if let line = request.end?.raw {
@@ -480,17 +586,17 @@ private struct RequestRow: View {
     }
 
     private static func facts(_ end: RequestEntry) -> String {
-        [end.rate.map { "\($0.formatted(.number.precision(.fractionLength(1)))) tok/s" },
-         end.firstToken.map { "first \(Format.seconds($0))" },
-         end.input.map { "\($0.formatted()) in" },
-         end.cached.flatMap { $0 > 0 ? "\($0.formatted()) cached" : nil }]
+        [end.rate.map { String(localized: "\($0.formatted(.number.precision(.fractionLength(1)))) tok/s") },
+         end.firstToken.map { String(localized: "first \(Format.seconds($0))") },
+         end.input.map { String(localized: "\($0.formatted()) in") },
+         end.cached.flatMap { $0 > 0 ? String(localized: "\($0.formatted()) cached") : nil }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 /// So many tokens, as a request's line says them.
 private func tokens(_ count: Int) -> String {
-    "\(count.formatted()) \(count == 1 ? "token" : "tokens")"
+    count == 1 ? String(localized: "1 token") : String(localized: "\(count.formatted()) tokens")
 }
 
 /// The coding agents to open on the model that runs, in the drawer's terminals, in the folder they
@@ -501,10 +607,10 @@ private struct AgentsPopup: View {
 
     var body: some View {
         let folder = state.agentFolder?.lastPathComponent
-        PopupMenu(header: folder.map { "Open in \($0)" } ?? "Open in a Terminal",
+        PopupMenu(header: folder.map { String(localized: "Open in \($0)") } ?? String(localized: "Open in a Terminal"),
                   items: Agent.allCases.map { PopupItem(id: $0.rawValue, title: folder == nil ? "\($0.title)…" : $0.title) }
-                      + [PopupItem(id: Self.folder, title: "Choose Folder…", separated: true),
-                         PopupItem(id: Self.copy, title: "Copy API Address", separated: true)],
+                      + [PopupItem(id: Self.folder, title: String(localized: "Choose Folder…"), separated: true),
+                         PopupItem(id: Self.copy, title: String(localized: "Copy API Address"), separated: true)],
                   chosen: nil, above: true) { choice in
             if let agent = Agent(rawValue: choice) {
                 state.open(agent)
@@ -514,12 +620,12 @@ private struct AgentsPopup: View {
                 state.copyAPIAddress()
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: zoomed(4)) {
                 Text("Coding Agents")
                 MenuChevron()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, zoomed(10))
+            .padding(.vertical, zoomed(5))
         }
         .fixedSize()
         .help("Open a coding agent in a terminal of the drawer, connected to this model")
@@ -531,7 +637,7 @@ struct SectionTitle: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.headline).foregroundStyle(.primary).textCase(nil)
+        Text(text).font(.appHeadline).foregroundStyle(.primary).textCase(nil)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -551,22 +657,22 @@ private struct NoticeRow: View {
     var action: (title: String, run: () -> Void)?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: zoomed(10)) {
             if let quietSymbol {
                 Image(systemName: quietSymbol).foregroundStyle(.secondary)
             } else {
                 Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+            VStack(alignment: .leading, spacing: zoomed(4)) {
+                Text(title).font(.appHeadline)
                 Text(message)
-                    .font(.callout)
+                    .font(.appCallout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .lineLimit(3)
                     .help(message)
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: zoomed(12))
             if let log {
                 Button("Show Log") { state.showLog(log) }
             }
@@ -579,7 +685,7 @@ private struct NoticeRow: View {
                     .accessibilityLabel("Dismiss")
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, zoomed(4))
     }
 }
 
@@ -588,12 +694,12 @@ private struct DownloadRow: View {
 
     var body: some View {
         let installer = state.installer
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: zoomed(8)) {
             HStack {
                 let name = installer.model.map(state.displayName(of:)) ?? ""
                 // A check says so until it finds something to download.
                 Text(installer.work.phrase(name, downloading: installer.progress != nil))
-                    .font(.headline)
+                    .font(.appHeadline)
                 Spacer()
                 // A deletion is quick, and cut short it would leave files no one uses.
                 if installer.work != .removal { Button("Cancel") { installer.cancel() } }
@@ -604,29 +710,29 @@ private struct DownloadRow: View {
                 ProgressView().progressViewStyle(.linear)
             }
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                Text(caption).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(caption).font(.appCallout).foregroundStyle(.secondary).monospacedDigit()
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, zoomed(4))
     }
 
     private var caption: String {
         let installer = state.installer
         guard let progress = installer.progress else {
             if let draft = installer.draftProgress {
-                return "Downloading its draft: \(Format.size(draft.done)) of \(Format.size(draft.total))"
+                return String(localized: "Downloading its draft: \(Format.size(draft.done)) of \(Format.size(draft.total))")
             }
             switch installer.work {
-            case .download: return "Preparing download…"
-            case .check: return "Asking Hugging Face…"
-            case .removal: return "Removing its files…"
+            case .download: return String(localized: "Preparing download…")
+            case .check: return String(localized: "Asking Hugging Face…")
+            case .removal: return String(localized: "Removing its files…")
             }
         }
-        let amount = "\(Format.size(progress.done)) of \(Format.size(progress.total))"
+        let amount = String(localized: "\(Format.size(progress.done)) of \(Format.size(progress.total))")
         guard let remaining = installer.remaining else { return amount }
-        if remaining < .seconds(60) { return "\(amount) — less than a minute left" }
+        if remaining < .seconds(60) { return String(localized: "\(amount) — less than a minute left") }
         let time = remaining.formatted(.units(allowed: [.hours, .minutes], width: .wide, maximumUnitCount: 1))
-        return "\(amount) — about \(time) left"
+        return String(localized: "\(amount) — about \(time) left")
     }
 }
 
@@ -637,9 +743,9 @@ private struct WarmupRow: View {
 
     var body: some View {
         let server = state.server
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: zoomed(8)) {
             HStack {
-                Text("Warming up \(server.model.map(state.displayName(of:)) ?? "")").font(.headline)
+                Text("Warming up \(server.model.map(state.displayName(of:)) ?? "")").font(.appCallout.weight(.semibold))
                 Spacer()
                 if let warmup = server.warmup {
                     Text("\(warmup.steps_done) of \(warmup.steps) steps").foregroundStyle(.secondary).monospacedDigit()
@@ -650,9 +756,9 @@ private struct WarmupRow: View {
             } else {
                 ProgressView().progressViewStyle(.linear)
             }
-            Text(server.step.note ?? "").font(.callout).foregroundStyle(.secondary)
+            Text(server.step.note ?? "").font(.appCallout).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, zoomed(4))
     }
 }
 
@@ -668,18 +774,15 @@ private struct ModelRow: View {
 
     var body: some View {
         let selected = state.selection == model.id
-        let files = state.modelFiles[model.id]
-        // A projector, which Text only leaves out of the start, says so.
-        let projector = files?.projector.map { _ in state.settings(for: model.id).textOnly ? "projector off (Text only)" : "with projector" }
-        let detail = ([model.id, model.missing ? "Not found" : model.bytes.map(Format.size), projector,
-                       files?.draft.map { _ in "with draft" }] as [String?])
+        let detail = ([model.id, model.missing ? String(localized: "Not found") : model.bytes.map(Format.size)]
+                      + state.fileWords(of: model.id))
             .compactMap { $0 }.joined(separator: " · ")
         Button { state.selection = model.id } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: zoomed(8)) {
+                VStack(alignment: .leading, spacing: zoomed(2)) {
                     Text(state.catalog.name(of: model.id))
                     Text(detail)
-                        .font(.callout)
+                        .font(.appCallout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -687,12 +790,12 @@ private struct ModelRow: View {
                 Spacer()
                 Text(phase ?? "").foregroundStyle(.secondary)
                 // Room for the menu's button, which shows under the pointer, so that nothing moves.
-                Color.clear.frame(width: 24, height: 24)
+                Color.clear.frame(width: zoomed(24), height: zoomed(24))
                 // One check at a time: it shows within `quick` and leaves at once.
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: zoomed(13), weight: .semibold))
                     .foregroundStyle(.tint)
-                    .frame(width: 16)
+                    .frame(width: zoomed(16))
                     .opacity(selected ? 1 : 0)
                     .animation(selected ? Motion.quick : nil, value: selected)
             }
@@ -709,30 +812,62 @@ private struct ModelRow: View {
         .buttonStyle(.hoverRow(hovered: hovering))
         .overlay(alignment: .trailing) {
             // Before the check.
-            if hovering { RowMenuButton(trailing: 8 + 16 + 8) { actions } }
+            if hovering { RowMenuButton(trailing: zoomed(8) + zoomed(16) + zoomed(8)) { ModelActions(model: model, deleting: $deleting) } }
         }
         .onHover { hovering = $0 }
         .hoverRowAligned()
         .accessibilityLabel("\(state.displayName(of: model.id)), \(detail)")
         .accessibilityValue(phase ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(state.catalog.about(of: model.id) ?? model.id)
-        .contextMenu { actions }
+        .help(state.catalog.about(of: model.id).map(Catalog.localized) ?? model.id)
+        .contextMenu { ModelActions(model: model, deleting: $deleting) }
+        .modifier(DeletionQuestion(model: model, deleting: $deleting))
+    }
+
+    /// What the server does with this model, if anything.
+    private var phase: String? {
+        let server = state.server
+        if server.next == model.id && server.model != model.id { return String(localized: "Up next") }
+        guard server.running, server.model == model.id, server.phase != .stopped else { return nil }
+        // Switched away from, it says Stopping…: the next model's own row says Up next.
+        if server.phase == .stopping, server.next != model.id { return String(localized: "Stopping…") }
+        return state.serverStatus.phrase
+    }
+}
+
+/// Asks before a model's files are deleted.
+private struct DeletionQuestion: ViewModifier {
+    @Environment(AppState.self) private var state
+    let model: InstalledModel
+    @Binding var deleting: Bool
+
+    func body(content: Content) -> some View {
+        content
         // The question goes where its answer no longer could, as a start begun from the menu bar.
         .onChange(of: state.canDelete(model.id)) { _, can in if !can { deleting = false } }
         .confirmationDialog("Delete \(state.displayName(of: model.id))?", isPresented: $deleting) {
             Button("Delete", role: .destructive) { state.delete(model.id) }
         } message: {
-            Text("Its files\(model.bytes.map { ", \(Format.size($0))," } ?? "") go from the Hugging Face cache, where the splash "
-                + "command and other apps may use them too, unless another model on this Mac uses them.")
+            if let bytes = model.bytes {
+                Text("Its files, \(Format.size(bytes)), go from the Hugging Face cache, where the splash command and other apps may use them too, unless another model on this Mac uses them.")
+            } else {
+                Text("Its files go from the Hugging Face cache, where the splash command and other apps may use them too, unless another model on this Mac uses them.")
+            }
         }
     }
+}
 
-    /// What can be done with the model, as its menu's button and a right click on its row give it.
-    /// Model files on this Mac: choose a vision projector, a GGUF's alone, and a draft in place of
-    /// their family's, show them in the Finder or take them off the list. A model Splash installed:
-    /// check it for updates, which its starts don't ask the Hub for, copy its ID or delete it.
-    @ViewBuilder private var actions: some View {
+/// What can be done with a model, as the card's menu, its row's button and a right click on its
+/// row give it. Model files on this Mac: choose a vision projector, a GGUF's alone, and a draft in
+/// place of their family's, show them in the Finder or take them off the list. A model Splash
+/// installed: check it for updates, which its starts don't ask the Hub for, copy its ID or delete
+/// it.
+private struct ModelActions: View {
+    @Environment(AppState.self) private var state
+    let model: InstalledModel
+    @Binding var deleting: Bool
+
+    var body: some View {
         if model.local {
             let files = state.modelFiles[model.id] ?? AppState.ModelFiles()
             if model.gguf {
@@ -767,8 +902,8 @@ private struct ModelRow: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = UTType(filenameExtension: "gguf").map { [$0] } ?? []
         panel.directoryURL = model.id.hasSuffix(".gguf") ? URL(filePath: model.id).deletingLastPathComponent() : URL(filePath: model.id)
-        panel.prompt = "Choose"
-        panel.message = "Choose the GGUF vision projector of this model, such as mmproj-BF16.gguf."
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Choose the GGUF vision projector of this model, such as mmproj-BF16.gguf.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         state.modelFiles[model.id, default: AppState.ModelFiles()].projector = url.path
     }
@@ -778,47 +913,69 @@ private struct ModelRow: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.prompt = "Choose"
-        panel.message = "Choose the folder of a DFlash2 draft for this model."
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Choose the folder of a DFlash2 draft for this model.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         state.modelFiles[model.id, default: AppState.ModelFiles()].draft = url.path
     }
+}
 
-    /// What the server does with this model, if anything.
-    private var phase: String? {
-        let server = state.server
-        if server.next == model.id && server.model != model.id { return "Up next" }
-        guard server.running, server.model == model.id, server.phase != .stopped else { return nil }
-        // Switched away from, it says Stopping…: the next model's own row says Up next.
-        if server.phase == .stopping, server.next != model.id { return "Stopping…" }
-        return state.serverStatus.phrase
+/// The suggested models this Mac can run and has not, a card each, two to a line.
+private struct Suggestions: View {
+    @Environment(AppState.self) private var state
+    let variants: [Catalog.Variant]
+    /// The one recommended.
+    let best: Catalog.Variant?
+    /// Whether no model is on this Mac yet.
+    let first: Bool
+
+    var body: some View {
+        if !variants.isEmpty {
+            VStack(alignment: .leading, spacing: Grouped.inset) {
+                SectionTitle(text: String(localized: "Available to Download"))
+                    .padding(.horizontal, Grouped.inset)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: zoomed(16), alignment: .top), GridItem(.flexible(), alignment: .top)],
+                          spacing: zoomed(16)) {
+                    ForEach(variants, id: \.id) { variant in
+                        SuggestedCard(variant: variant, recommended: variant == best,
+                                      lead: first && !state.installer.running && !state.findingCachedModels && variant == best)
+                            .transition(Motion.comingAndGoing)
+                    }
+                }
+            }
+        }
     }
 }
 
-private struct SuggestedRow: View {
+private struct SuggestedCard: View {
     @Environment(AppState.self) private var state
     let variant: Catalog.Variant
     let recommended: Bool
     let lead: Bool
 
     var body: some View {
-        LabeledContent {
+        HStack(spacing: zoomed(10)) {
+            VStack(alignment: .leading, spacing: zoomed(5)) {
+                Text(variant.name).fontWeight(.semibold)
+                Text(([recommended ? String(localized: "Recommended") : nil, Catalog.localized(variant.about), Format.size(Format.gigabytes(variant.size))]
+                    as [String?]).compactMap { $0 }.joined(separator: " · "))
+                    .font(.appCallout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Download") { state.download(variant.id) }
                 .disabled(state.installer.running || !state.ready)
                 .help(state.downloadStatus.map { "One at a time: \($0)" } ?? "")
                 .prominent(lead)
-        } label: {
-            // The anatomy of a model row.
-            VStack(alignment: .leading, spacing: 2) {
-                Text(variant.name)
-                Text(([recommended ? "Recommended" : nil, variant.about, Format.size(Format.gigabytes(variant.size))]
-                    as [String?]).compactMap { $0 }.joined(separator: " · "))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
         }
+        .padding(.horizontal, zoomed(18))
+        .padding(.vertical, zoomed(15))
+        .frame(minHeight: zoomed(80), maxHeight: .infinity)
+        .background(Color(nsColor: .quaternarySystemFill), in: .rect(cornerRadius: Grouped.corner))
         .help(variant.id)
         .contextMenu { CopyModelID(id: variant.id) }
+        .geometryGroup()
     }
 }
 
@@ -861,13 +1018,13 @@ private struct CustomModelSheet: View {
                     .focused($focused)
                     .onSubmit(download)
             } header: {
-                Text("Download Another Model").font(.headline)
+                Text("Download Another Model").font(.appHeadline)
             } footer: {
                 Text("Any Hugging Face model Splash runs, such as unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M.")
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .frame(width: zoomed(480))
         .onAppear { focused = true }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -898,6 +1055,6 @@ extension View {
     /// The screen's one prominent button.
     @ViewBuilder func prominent(_ on: Bool) -> some View {
         // No Return for it: a key pressed in a drawer's terminal or a field must not start a download.
-        if on { buttonStyle(.borderedProminent) } else { self }
+        if on { buttonStyle(.primary) } else { buttonStyle(.soft) }
     }
 }

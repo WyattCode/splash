@@ -164,7 +164,7 @@ final class Draft {
     }
 
     private static func unattached(_ failed: Int) -> String {
-        failed == 1 ? "An image couldn’t be attached" : "\(failed) images couldn’t be attached"
+        failed == 1 ? String(localized: "An image couldn’t be attached") : String(localized: "\(failed) images couldn’t be attached")
     }
 
     /// Attaches the PDFs at `urls` as they are, with their names and pages, read and kept away from
@@ -184,7 +184,7 @@ final class Draft {
                 draft.attaching -= urls.count
                 let failed = read.filter { $0.1 == nil }.map { $0.0.lastPathComponent }
                 if let first = failed.first {
-                    draft.notice = failed.count == 1 ? "“\(first)” couldn’t be read" : "\(failed.count) PDFs couldn’t be read"
+                    draft.notice = failed.count == 1 ? String(localized: "“\(first)” couldn’t be read") : String(localized: "\(failed.count) PDFs couldn’t be read")
                 }
             }
         }
@@ -313,7 +313,7 @@ struct Composer: View {
     var body: some View {
         let images = state.server.acceptsImages
         let held = state.chats.sendingFirstMessage
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: zoomed(10)) {
             if let notice = draft.notice {
                 // As a reply says why it stopped short.
                 Label {
@@ -321,65 +321,59 @@ struct Composer: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
                 }
-                .font(.system(size: 12))
+                .font(.system(size: zoomed(12)))
             }
             if !draft.attachments.isEmpty {
                 Attachments(draft: draft, held: held)
             }
             ComposerField(text: $draft.text, chat: state.chats.selection, focusRequests: draft.focusRequests,
                           yields: state.terminalShows, held: held,
-                          placeholder: "Message Splash", submit: state.sendDraft, cancel: stop, acceptsImages: images && !held,
+                          placeholder: String(localized: "Message Splash"), submit: state.sendDraft, cancel: stop, acceptsImages: images && !held,
                           attach: { draft.attach($0, unreadable: $1) }, attachPDFs: { draft.attach(pdfs: $0) })
-                .alignmentGuide(.composerPlain) { $0[.top] - Self.inset }
             // As the server's stage changes them (`MainView`), a control that goes goes at once, and
             // one that comes fades in once those beside it have moved, as a row of a page does: as
             // a switch began, the model's words slid over Attach Images fading out.
-            HStack(spacing: 6) {
+            HStack(spacing: zoomed(6)) {
                 // Only for a model that sees images and reads PDFs.
                 if images {
-                    Button { if !held { picking = true } } label: { Image(systemName: "plus") }
+                    Button { if !held { picking = true } } label: { Image(systemName: "plus").font(.system(size: zoomed(17))).frame(width: zoomed(26), height: zoomed(26)) }
                         .foregroundStyle(.secondary)
                         .help("Attach Images or PDFs")
                         .accessibilityLabel("Attach Images or PDFs")
                         .transition(Motion.comingAndGoing)
                 }
                 EngineSlot()
-                Spacer(minLength: 12)
+                Spacer(minLength: zoomed(12))
                 if state.showsContext {
                     ContextRing(usage: state.contextUsage)
                         .transition(Motion.comingAndGoing)
                 }
                 EffortMenu()
-                // Send turns into Stop at once, as a control's title changes, or as the composer moves
-                // with a new chat's first message: on an animation of its own, the button moved
-                // apart from the composer, ahead of it.
+                // Send turns into Stop at once, as a control's title changes.
                 Button { if streaming { state.chats.stop() } else { state.sendDraft() } } label: {
                     Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.system(size: streaming ? 10 : 13, weight: streaming ? .bold : .semibold))
+                        .font(.system(size: streaming ? zoomed(13) : zoomed(17), weight: streaming ? .bold : .semibold))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(InkCircle())
                 .disabled(!streaming && !state.canSendDraft)
                 .keyboardShortcut(streaming ? KeyboardShortcut(".", modifiers: .command) : nil)
-                .help(streaming ? "Stop" : help)
+                .help(streaming ? String(localized: "Stop") : help)
                 .accessibilityLabel(streaming ? "Stop" : "Send")
             }
             .buttonStyle(.hover)
             // The first control's glyph on the text's edge.
-            .padding(.leading, -6)
+            .padding(.leading, -zoomed(9))
             .animation(Motion.settle, value: state.showsContext)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, Self.inset)
+        .padding(.horizontal, zoomed(22))
+        .padding(.vertical, zoomed(18))
         .background(colorScheme == .dark ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.background),
-                    in: .rect(cornerRadius: 22))
-        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.separator) }
-        .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
-        .alignmentGuide(.composerTop) { $0[.top] }
-        // What it holds comes and goes at once, and its height with it, whatever else moves: as it
-        // travels between a new chat and a conversation, it is as tall as what it holds then, and
-        // what it holds travels with it. Coming once it had moved, the line that says why left an
-        // empty row as the composer travelled to a new chat opened again, 25 points over its text.
+                    in: .rect(cornerRadius: zoomed(26)))
+        .overlay { RoundedRectangle(cornerRadius: zoomed(26)).strokeBorder(.separator) }
+        .shadow(color: .black.opacity(0.06), radius: zoomed(14), y: 4)
+        // What it holds comes and goes at once, and its height with it, whatever else moves: a
+        // line over its text that faded in would leave an empty row meanwhile.
         .transaction(value: Contents(text: draft.text, attachments: draft.attachments.map(\.id), notice: draft.notice)) {
             $0.animation = nil
         }
@@ -397,11 +391,6 @@ struct Composer: View {
         }
     }
 
-    /// The room the composer leaves over what it holds and under its controls: over its text
-    /// where nothing is over it (`VerticalAlignment.composerPlain`). No actor's: the guide reads
-    /// it as SwiftUI computes it, which need not be on the main actor.
-    private nonisolated static let inset: CGFloat = 12
-
     /// What the composer holds, which it takes at once.
     private struct Contents: Equatable {
         let text: String
@@ -413,15 +402,15 @@ struct Composer: View {
     private var streaming: Bool { state.chats.answering }
 
     private var help: String {
-        if !state.server.answers { return "Available once a model is running" }
-        if draft.attaching > 0 { return "Reading the attachments…" }
+        if !state.server.answers { return String(localized: "Available once a model is running") }
+        if draft.attaching > 0 { return String(localized: "Reading the attachments…") }
         if let streaming = state.chats.streaming, streaming != state.chats.selection {
             let title = state.chats.conversations.first { $0.id == streaming }?.title ?? ""
-            return title.isEmpty ? "Wait for the reply in another chat" : "Wait for the reply in “\(title)”"
+            return title.isEmpty ? String(localized: "Wait for the reply in another chat") : String(localized: "Wait for the reply in “\(title)”")
         }
         if let problem = state.attachmentProblem { return problem }
         if let note = state.overflow?.note { return note }
-        return "Send"
+        return String(localized: "Send")
     }
 
     /// Stops the open chat's request, the way Escape cancels; false when none is under way.
@@ -440,9 +429,9 @@ private struct ContextRing: View {
     let usage: ContextUsage?
 
     var body: some View {
-        Ring(fraction: usage?.fraction ?? 0, tint: tint, size: 14)
+        Ring(fraction: usage?.fraction ?? 0, tint: tint, size: zoomed(18))
             // Room around the ring for the pointer to find its help.
-            .padding(5)
+            .padding(zoomed(5))
             .contentShape(.rect)
             .animation(Motion.settle, value: usage)
             .help(usage?.explanation ?? "")
@@ -462,7 +451,7 @@ private struct ContextRing: View {
 
 /// How full something is, as a ring that `fraction`, from 0 to 1, fills in `tint` from the top
 /// clockwise, over a faint track, `size` points across: the context in the Chat's composer
-/// (`ContextRing`), and a download in the Server's button (`ServerButton`).
+/// (`ContextRing`), and a download in the sidebar and the Server's button (`ServerIndicator`).
 struct Ring<Tint: ShapeStyle>: View {
     let fraction: Double
     let tint: Tint
@@ -488,7 +477,7 @@ private struct InkCircle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.background)
-            .frame(width: 28, height: 28)
+            .frame(width: zoomed(38), height: zoomed(38))
             .background(isEnabled ? AnyShapeStyle(Color.splash) : AnyShapeStyle(.tertiary), in: .circle)
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -508,18 +497,18 @@ private struct EngineSlot: View {
         let name = server.model.map(state.displayName(of:)) ?? ""
         let words = switch server.phase {
         case .ready where !server.recovering: name
-        case .stopped: state.installed.isEmpty ? "No model on this Mac" : "No model running"
+        case .stopped: state.installed.isEmpty ? String(localized: "No model on this Mac") : String(localized: "No model running")
         default: state.status
         }
-        let mark = StatusMark(look: state.serverStatus.look, since: server.since, size: 12)
+        let mark = StatusMark(look: state.serverStatus.look, since: server.since, size: zoomed(17))
         if !state.installed.contains(where: { state.canStart($0.id) }) {
             Button { state.section = .server } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: zoomed(6)) {
                     mark
                     Text(words).foregroundStyle(.secondary).contentTransition(.identity)
                     Text("Open Server").foregroundStyle(.tint)
                 }
-                .font(.callout)
+                .font(.appCallout)
                 .lineLimit(1)
             }
             .help("Open Server (⌘1)")
@@ -528,23 +517,23 @@ private struct EngineSlot: View {
             let models = state.installed.map { model in
                 PopupItem(id: model.id, title: state.displayName(of: model.id), disabled: !state.canStart(model.id))
             }
-            PopupMenu(header: "Model", items: models + [PopupItem(id: "", title: "Manage Models…", separated: true)],
+            PopupMenu(header: String(localized: "Model"), items: models + [PopupItem(id: "", title: String(localized: "Manage Models…"), separated: true)],
                       chosen: state.checkedModel, above: true) { choice in
                 if choice.isEmpty { state.section = .server } else { state.choose(choice) }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: zoomed(6)) {
                     mark
                     // In place, as a control's title changes: cross-faded as the server's stage
                     // changed, the words of a switch drew over those of the model before.
                     Text(words).foregroundStyle(.secondary).contentTransition(.identity)
                     MenuChevron()
                 }
-                .font(.callout)
+                .font(.appCallout)
                 .lineLimit(1)
                 // At its end, as the Server button cuts the model's name.
                 .truncationMode(.tail)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, zoomed(10))
+                .padding(.vertical, zoomed(8))
                 // The mark, the words and the chevron change places within the slot at once as
                 // the words change, while the slot moves whole with the controls beside it: on the
                 // server's stage's animation, the chevron trailed words that grew and drew over
@@ -574,22 +563,22 @@ private struct EffortMenu: View {
             let choices = (levels ? reasoning.efforts.reversed() : ["on"])
                 + (levels && reasoning.default == nil && thinks ? [""] : []) + ["none"]
             let chosen = state.effort.isEmpty ? initial : !levels && state.effort != "none" ? "on" : state.effort
-            PopupMenu(header: "Thinking", items: choices.map { choice in
+            PopupMenu(header: String(localized: "Thinking"), items: choices.map { choice in
                 // The default's own item is named Default already.
-                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? "Default" : nil)
+                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? String(localized: "Default") : nil)
             }, chosen: chosen, above: true) { choice in
                 // On, for a model whose thinking is only on or off, is any effort but none.
                 state.effort = choice == initial ? "" : choice == "on" ? "medium" : choice
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: zoomed(4)) {
                     Text(Self.title(chosen))
                     MenuChevron()
                 }
-                .font(.callout)
+                .font(.appCallout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, zoomed(10))
+                .padding(.vertical, zoomed(8))
             }
             .fixedSize()
             .transition(Motion.comingAndGoing)
@@ -602,10 +591,15 @@ private struct EffortMenu: View {
     /// An effort's name.
     private static func title(_ effort: String) -> String {
         switch effort {
-        case "": "Default"
-        case "on": "Thinking"
-        case "none": "No Thinking"
-        case "xhigh": "Extra High"
+        case "": String(localized: "Default")
+        case "on": String(localized: "Thinking")
+        case "none": String(localized: "No Thinking")
+        case "minimal": String(localized: "Minimal")
+        case "low": String(localized: "Low")
+        case "medium": String(localized: "Medium")
+        case "high": String(localized: "High")
+        case "xhigh": String(localized: "Extra High")
+        case "max": String(localized: "Max")
         default: effort.capitalized
         }
     }
@@ -622,7 +616,7 @@ private struct Attachments: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: zoomed(8)) {
                 ForEach(Array(draft.attachments.enumerated()), id: \.element.id) { index, attachment in
                     ZStack(alignment: .topTrailing) {
                         Group {
@@ -632,24 +626,24 @@ private struct Attachments: View {
                                 Image(nsImage: image)
                                     .resizable()
                                     .scaledToFill()
-                                    .frame(width: 56, height: 56)
+                                    .frame(width: zoomed(56), height: zoomed(56))
                             }
                         }
-                        .clipShape(.rect(cornerRadius: 10))
-                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+                        .clipShape(.rect(cornerRadius: zoomed(10)))
+                        .overlay { RoundedRectangle(cornerRadius: zoomed(10)).strokeBorder(.separator) }
                         Button { if !held { draft.remove(at: index) } } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .symbolRenderingMode(.palette)
                                 .foregroundStyle(.white, .black.opacity(0.6))
                         }
                         .buttonStyle(.borderless)
-                        .offset(x: 6, y: -6)
+                        .offset(x: zoomed(6), y: -zoomed(6))
                         .accessibilityLabel(attachment.kind == .pdf ? "Remove PDF" : "Remove Image")
                     }
                 }
             }
-            .padding(.top, 6)
-            .padding(.trailing, 6)
+            .padding(.top, zoomed(6))
+            .padding(.trailing, zoomed(6))
         }
     }
 }
@@ -659,17 +653,17 @@ extension Attachments {
     /// it out by itself.
     private func document(_ attachment: Attachment) -> some View {
         let over = AppState.attachmentProblem([attachment], vision: true, limits: state.server.limits) != nil
-        return HStack(spacing: 8) {
-            Image(systemName: "doc.text").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(attachment.name ?? "PDF").font(.callout).lineLimit(1).truncationMode(.middle)
+        return HStack(spacing: zoomed(8)) {
+            Image(systemName: "doc.text").font(.system(size: zoomed(22), weight: .light)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: zoomed(2)) {
+                Text(attachment.name ?? "PDF").font(.appCallout).lineLimit(1).truncationMode(.middle)
                 Text(attachment.details)
-                    .font(.caption)
+                    .font(.appCaption)
                     .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: 200, minHeight: 56, maxHeight: 56, alignment: .leading)
+        .padding(.horizontal, zoomed(10))
+        .frame(maxWidth: zoomed(200), minHeight: zoomed(56), maxHeight: zoomed(56), alignment: .leading)
         .background(.quaternary.opacity(0.5))
     }
 }
@@ -697,8 +691,18 @@ private struct ComposerField: NSViewRepresentable {
     /// Takes images, and how many of those chosen could not be read.
     let attach: ([NSImage], Int) -> Void
     let attachPDFs: ([URL]) -> Void
+    var size = zoomed(16)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    /// `view`'s lines, those typed and those to come, as far apart as a message's sent.
+    private static func space(_ view: NSTextView) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = zoomed(3)
+        view.defaultParagraphStyle = paragraph
+        view.typingAttributes[.paragraphStyle] = paragraph
+        view.textStorage.map { $0.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: $0.length)) }
+    }
 
     /// The text's height as the view lays it out, at its width; a change of its height asks again
     /// (`MessageTextView.setFrameSize`).
@@ -708,7 +712,7 @@ private struct ComposerField: NSViewRepresentable {
         layout.ensureLayout(for: container)
         let height = layout.usedRect(for: container).height + view.textContainerInset.height * 2
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? scroll.frame.width
-        return CGSize(width: width, height: min(max(height, 22), 220))
+        return CGSize(width: width, height: min(max(height, zoomed(32)), zoomed(220)))
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -717,7 +721,7 @@ private struct ComposerField: NSViewRepresentable {
         view.delegate = context.coordinator
         view.coordinator = context.coordinator
         view.placeholder = placeholder
-        view.font = .systemFont(ofSize: 15)
+        view.font = .systemFont(ofSize: size)
         view.textColor = .labelColor
         view.drawsBackground = false
         view.isRichText = false
@@ -726,12 +730,9 @@ private struct ComposerField: NSViewRepresentable {
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
         view.isContinuousSpellCheckingEnabled = true
-        view.textContainerInset = NSSize(width: 0, height: 2)
+        view.textContainerInset = NSSize(width: 0, height: zoomed(6))
         // As a message reads once sent.
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        view.defaultParagraphStyle = paragraph
-        view.typingAttributes[.paragraphStyle] = paragraph
+        Self.space(view)
         view.textContainer?.lineFragmentPadding = 0
         view.isVerticallyResizable = true
         view.autoresizingMask = [.width]
@@ -747,6 +748,12 @@ private struct ComposerField: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.field = self
         guard let view = scroll.documentView as? MessageTextView else { return }
+        if view.font?.pointSize != size {
+            view.font = .systemFont(ofSize: size)
+            view.textContainerInset = NSSize(width: 0, height: zoomed(6))
+            Self.space(view)
+            view.needsDisplay = true
+        }
         // Only a change made elsewhere, as sending the message clears it, or another chat's
         // draft goes to the view: the view's own edits are in `text` already, and what the input
         // method composes is in the view alone until it is committed. Another chat's draft goes
@@ -825,7 +832,7 @@ private final class MessageTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty else { return }
-        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 15),
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: zoomed(15)),
                                                          .foregroundColor: NSColor.placeholderTextColor]
         placeholder.draw(at: NSPoint(x: textContainerInset.width, y: textContainerInset.height), withAttributes: attributes)
     }

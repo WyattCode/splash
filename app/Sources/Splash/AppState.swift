@@ -43,7 +43,7 @@ final class AppState {
     /// The open conversation's page, kept while the window shows something else, so that the Chat
     /// shows again at once.
     let transcript: Transcript
-    /// Whether the Chat shows its sidebar, as the toolbar's button and ⌘B have it, from one launch
+    /// Whether the sidebar and the chat list show, as the toolbar's button and ⌘B have it, from one launch
     /// to the next.
     var showsSidebar: Bool {
         didSet { defaults.set(showsSidebar, forKey: Preference.sidebar) }
@@ -52,6 +52,13 @@ final class AppState {
     /// the height the user dragged them to.
     let drawer: Drawer
     var showsDrawer = false
+    /// Whether the Server asks for another model from Hugging Face, as its toolbar's button has it.
+    var asksForModel = false
+    /// Whether the Server's launch options are open, or closed to the row that sums them up.
+    var showsLaunchOptions = false
+    /// Which chats the list shows.
+    var chatFilter = ChatFilter.all
+    /// The drawer's height, in points at actual size (`Zoom`).
     var drawerHeight: CGFloat = 280
     /// The models on this Mac to pick from, as last listed (`refresh`): those of a family the runtime
     /// serves (`families`). A model of another, which a newer or development build of Splash installs
@@ -112,6 +119,7 @@ final class AppState {
         self.keychain = keychain
         self.defaults = defaults
         showsSidebar = defaults.object(forKey: Preference.sidebar) as? Bool ?? true
+        Zoom.shared.factor = Zoom.steps.first { $0 == defaults.double(forKey: Preference.zoom) } ?? 1
         options = ServeSettings.current(defaults)
         modelFiles = Self.keptModelFiles(defaults)
         drawer = Drawer(shell: shell)
@@ -181,28 +189,28 @@ final class AppState {
     var serverStatus: ServerStatus {
         switch server.phase {
         case .stopped:
-            return ServerStatus(look: .off, phrase: "Not running")
+            return ServerStatus(look: .off, phrase: String(localized: "Not running"))
         case .starting:
             return ServerStatus(look: .loading, phrase: server.stepPhrase, note: server.step.note)
         case .stopping:
-            guard let next = server.next else { return ServerStatus(look: .off, phrase: "Stopping…") }
-            return ServerStatus(look: .off, phrase: next == server.model ? "Restarting…" : "Switching to \(displayName(of: next))…")
+            guard let next = server.next else { return ServerStatus(look: .off, phrase: String(localized: "Stopping…")) }
+            return ServerStatus(look: .off, phrase: next == server.model ? String(localized: "Restarting…") : String(localized: "Switching to \(displayName(of: next))…"))
         case .ready:
             let look: MarkLook = switch server.serving {
             case .running: .on
             case .sleeping: .asleep
             case .recovering: .loading
             }
-            return ServerStatus(look: look, phrase: server.serving.rawValue)
+            return ServerStatus(look: look, phrase: server.serving.title)
         case .failed:
-            return ServerStatus(look: .failed, phrase: "Ran into a problem")
+            return ServerStatus(look: .failed, phrase: String(localized: "Ran into a problem"))
         }
     }
 
     /// What runs, in a sentence: VoiceOver announces it, and the Chat's composer says it while a
     /// model starts, stops or fails.
     var status: String {
-        guard server.phase != .stopped, let model = server.model else { return "No model running" }
+        guard server.phase != .stopped, let model = server.model else { return String(localized: "No model running") }
         return "\(displayName(of: model)) · \(serverStatus.phrase)"
     }
 
@@ -256,18 +264,18 @@ final class AppState {
         // The shell's Hugging Face settings, read beside the checks, for all the app runs after them.
         let shellSettings = Task { await Runtime.readShellSettings(drawer.shell()) }
         if let reason = await runtime.unsupportedReason() {
-            blocker = Blocker(title: "This Mac Can’t Run Splash", symbol: "exclamationmark.triangle", message: reason)
+            blocker = Blocker(title: String(localized: "This Mac Can’t Run Splash"), symbol: "exclamationmark.triangle", message: reason)
             return
         }
         if Self.mustMoveToApplications(Bundle.main.bundleURL) {
-            blocker = Blocker(title: "Move Splash to Applications", symbol: "externaldrive",
-                              message: "Splash can’t run from the disk image. Drag it to your Applications folder, then open it from there.")
+            blocker = Blocker(title: String(localized: "Move Splash to Applications"), symbol: "externaldrive",
+                              message: String(localized: "Splash can’t run from the disk image. Drag it to your Applications folder, then open it from there."))
             return
         }
         runtime.shellSettings.set(await shellSettings.value)
         // Every program of the runtime refuses a data folder it can't keep its data in.
         if let problem = runtime.dataProblem {
-            blocker = Blocker(title: "Splash Can’t Use Its Data Folder", symbol: "folder.badge.questionmark", message: problem)
+            blocker = Blocker(title: String(localized: "Splash Can’t Use Its Data Folder"), symbol: "folder.badge.questionmark", message: problem)
             return
         }
         // The drafts of chats gone since, deleted by another copy of the app, go, unless a chat
@@ -278,8 +286,8 @@ final class AppState {
         // the window shows the models, so that it lists from the first only those it offers.
         let served = Task { await runtime.families() }
         await listed()
-        await installer.stopLeftover { self.launchWait = "Stopping the download Splash left running…" }
-        await server.stopLeftover { self.launchWait = "Stopping the model Splash left running…" }
+        await installer.stopLeftover { self.launchWait = String(localized: "Stopping the download Splash left running…") }
+        await server.stopLeftover { self.launchWait = String(localized: "Stopping the model Splash left running…") }
         families = await served.value
         launchWait = nil
         installCached()
@@ -419,13 +427,14 @@ final class AppState {
         var message: String? {
             var lines: [String] = []
             if requests > 0, let model {
-                lines.append("\(model) is answering \(requests == 1 ? "a request" : "\(requests) requests").")
+                lines.append(requests == 1 ? String(localized: "\(model) is answering a request.")
+                             : String(localized: "\(model) is answering \(requests) requests."))
             }
             if let download {
-                lines.append("\(download) is still downloading. If you quit, it stops. Download it again later to go on: the files it finished are kept.")
+                lines.append(String(localized: "\(download) is still downloading. If you quit, it stops. Download it again later to go on: the files it finished are kept."))
             }
             if programs > 0 {
-                lines.append(programs == 1 ? "A terminal is running a program." : "\(programs) terminals are running programs.")
+                lines.append(programs == 1 ? String(localized: "A terminal is running a program.") : String(localized: "\(programs) terminals are running programs."))
             }
             return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
         }
@@ -511,7 +520,7 @@ final class AppState {
                                               limits: Server.Limits?) -> String? {
         guard !attachments.isEmpty else { return nil }
         let pdfs = attachments.filter { $0.kind == .pdf }
-        guard vision else { return pdfs.isEmpty ? "This model can’t see images" : "This model can’t read PDFs" }
+        guard vision else { return pdfs.isEmpty ? String(localized: "This model can’t see images") : String(localized: "This model can’t read PDFs") }
         guard let limits else { return nil }
         // What a request takes of attachments together: their PDFs' bytes; images, each of a PDF's
         // pages one; and their bytes, sent as base64, a third larger.
@@ -519,33 +528,33 @@ final class AppState {
         let images = { (all: [Attachment]) in all.reduce(0) { $0 + ($1.kind == .pdf ? $1.pages ?? 1 : 1) } }
         let encoded = { (all: [Attachment]) in (all.reduce(0) { $0 + $1.bytes } + 2) / 3 * 4 }
         if let pdf = pdfs.first(where: { $0.bytes > limits.pdf_bytes }) {
-            return "\(pdf.name ?? "This PDF") is larger than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit"
+            return String(localized: "\(pdf.name ?? String(localized: "This PDF")) is larger than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit")
         }
         if let pdf = pdfs.first(where: { ($0.pages ?? 0) > limits.pdf_pages }) {
-            return "\(pdf.name ?? "This PDF") has more than the model’s \(limits.pdf_pages) pages"
+            return String(localized: "\(pdf.name ?? String(localized: "This PDF")) has more than the model’s \(limits.pdf_pages) pages")
         }
         if pdfBytes(attachments) > limits.pdf_bytes {
-            return "These PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit"
+            return String(localized: "These PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit")
         }
         if attachments.contains(where: { $0.kind == .image && $0.bytes > limits.image_bytes }) {
-            return "An image is larger than the model’s \(Format.size(Int64(limits.image_bytes))) limit"
+            return String(localized: "An image is larger than the model’s \(Format.size(Int64(limits.image_bytes))) limit")
         }
         if images(attachments) > limits.images {
-            return "The images and PDF pages are more than the model’s \(limits.images)"
+            return String(localized: "The images and PDF pages are more than the model’s \(limits.images)")
         }
         if encoded(attachments) > limits.request_bytes {
-            return "The attachments are larger than one message to the model takes"
+            return String(localized: "The attachments are larger than one message to the model takes")
         }
         // With the chat's earlier ones, which a new chat leaves behind.
         let carried = earlier + attachments
         if pdfBytes(carried) > limits.pdf_bytes {
-            return "This chat’s PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit. Start a new chat to attach more."
+            return String(localized: "This chat’s PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit. Start a new chat to attach more.")
         }
         if images(carried) > limits.images {
-            return "This chat’s images and PDF pages are more than the model’s \(limits.images). Start a new chat to attach more."
+            return String(localized: "This chat’s images and PDF pages are more than the model’s \(limits.images). Start a new chat to attach more.")
         }
         if encoded(carried) > limits.request_bytes {
-            return "This chat’s attachments are larger than one message to the model takes. Start a new chat to attach more."
+            return String(localized: "This chat’s attachments are larger than one message to the model takes. Start a new chat to attach more.")
         }
         return nil
     }
@@ -565,6 +574,8 @@ final class AppState {
         let alone = Self.attachmentProblem(draft.attachments, vision: server.acceptsImages, limits: server.limits)
         let carried = overflow != nil || (attachmentProblem != nil && alone == nil)
         chats.newChat()
+        // A new chat is not pinned: listed among all of them once it has a message.
+        chatFilter = .all
         if carried { draft.carry(from: open) }
     }
 
@@ -638,9 +649,9 @@ final class AppState {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "Choose"
-        let gone = missing ? agentFolder.map { "“\($0.lastPathComponent)” can’t be found. " } ?? "" : ""
-        panel.message = gone + "Choose the project folder the coding agents work in."
+        panel.prompt = String(localized: "Choose")
+        let gone = missing ? agentFolder.map { String(localized: "“\($0.lastPathComponent)” can’t be found. ") } ?? "" : ""
+        panel.message = gone + String(localized: "Choose the project folder the coding agents work in.")
         panel.directoryURL = agentFolder
         NSApp.activate()
         guard panel.runModal() == .OK, let folder = panel.url else { return false }

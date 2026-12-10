@@ -86,6 +86,7 @@ class PackageAppTests(unittest.TestCase):
                 "CFBundleIdentifier": "ai.inco.splash",
                 "CFBundleName": "Splash",
                 "CFBundleDisplayName": "Splash",
+                "CFBundleDevelopmentRegion": "en",
                 "CFBundleExecutable": "Splash",
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": "1.4.1",
@@ -137,6 +138,15 @@ class PackageAppTests(unittest.TestCase):
                 sorted(path.name for path in (root / "Splash.app").iterdir()),
                 ["Contents"],
             )
+
+    def test_each_language_goes_into_the_apps_own_resources(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            resources = Path(temporary)
+            package_app.copy_localizations(resources)
+            for language in ("en", "zh-Hans"):
+                self.assertTrue(
+                    (resources / f"{language}.lproj/Localizable.strings").is_file()
+                )
 
     def test_the_updater_checks_only_with_the_release_keys_public_half(self):
         # Without SUPublicEDKey the app leaves Sparkle off (Updates.swift);

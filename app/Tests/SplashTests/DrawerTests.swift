@@ -798,10 +798,10 @@ struct DrawerTests {
 
 extension DrawerTests {
     /// The drawer slides with what is above it and what is in it: each frame drawn as it opens and
-    /// closes over the Server screen has the screen's control bar and the drawer's tabs as they show
-    /// once it has opened, together, moved as one with the drawer's edge; not the bar's words where
-    /// the drawer is going, ahead of the drawer and of the bar's own background, nor the tab of the
-    /// terminal it opens with fading in under the New Terminal button.
+    /// closes under the Chat has the composer at the Chat's foot and the drawer's tabs as they show
+    /// once it has opened, together, moved as one with the drawer's edge; not the composer where
+    /// the drawer is going, ahead of the drawer, nor the tab of the terminal it opens with fading in
+    /// under the New Terminal button.
     @Test func theDrawerSlidesWithWhatIsAboveItAndInIt() async throws {
         let fake = try FakeRuntime("splash-drawer-slide", launcher: "stepped_server")
         defer { try? FileManager.default.removeItem(at: fake.root) }
@@ -811,6 +811,8 @@ extension DrawerTests {
         for step in ["loaded", "warm"] { FileManager.default.createFile(atPath: fake.root.appending(path: step).path, contents: nil) }
         state.start("unsloth/flint-GGUF:UD-Q4_K_XL")
         try await waitFor(state.server.phase == .ready, "ready")
+        // The Chat, whose composer stands at its foot, over the drawer.
+        state.section = .chat
         let window = await Snapshot.window(MainView().environment(state), size: CGSize(width: 1120, height: 780), appearance: .aqua)
         defer { window.orderOut(nil); state.drawer.endAll() }
         pump(0.5)
@@ -838,7 +840,7 @@ extension DrawerTests {
         }
         let scale = CGFloat(try rows().count) / window.frame.height
         let opening = try frames { state.toggleDrawer() }
-        // Opened: the drawer's edge, 280 points up from the window's bottom; the band from the bar's
+        // Opened: the drawer's edge, 280 points up from the window's bottom; the band from the Chat's
         // last 60 points to the drawer's tabs and the divider under them.
         let edge = Int((window.frame.height - min(state.drawerHeight, 280)) * scale)
         let band = Array(opening.after[(edge - Int(60 * scale))..<(edge + Int(38 * scale))])

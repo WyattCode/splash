@@ -126,8 +126,8 @@ final class TerminalSession: Identifiable {
     /// first prompt.
     init(shell: Shell, environment: [String: String], folder: URL = .homeDirectory, typing: String? = nil) {
         title = folder.lastPathComponent
-        view = TypingTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 280))
-        view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        view = TypingTerminalView(frame: NSRect(x: 0, y: 0, width: zoomed(640), height: zoomed(280)))
+        view.font = .monospacedSystemFont(ofSize: zoomed(12), weight: .regular)
         view.optionAsMetaKey = false
         let delegate = Delegate(self)
         self.delegate = delegate
@@ -244,7 +244,9 @@ final class TypingTerminalView: LocalProcessTerminalView {
 
 /// A log the drawer shows: the server's and the downloads', which each download begins again.
 enum LogSource: String, CaseIterable {
-    case server = "Server", downloads = "Downloads"
+    case server, downloads
+
+    var title: String { self == .server ? String(localized: "Server") : String(localized: "Downloads") }
 
     @MainActor func url(in state: AppState) -> URL { self == .server ? state.server.log : state.installer.log }
 }
@@ -260,12 +262,12 @@ struct WithDrawer<Content: View>: View {
     @State private var anchor = Anchor()
 
     /// The tallest the drawer is: 640 points, leaving the content 240 at least, once the room is
-    /// measured.
-    private var tallest: CGFloat { room == 0 ? 640 : max(120, min(640, room - 240)) }
+    /// measured, all at the size the app draws at.
+    private var tallest: CGFloat { room == 0 ? zoomed(640) : max(zoomed(120), min(zoomed(640), room - zoomed(240))) }
 
     var body: some View {
         let shown = state.showsDrawer
-        let height = min(state.drawerHeight, tallest)
+        let height = min(zoomed(state.drawerHeight), tallest)
         VStack(spacing: 0) {
             // Nothing in the content or the drawer animates with the slide (`Slide`).
             content
@@ -307,7 +309,7 @@ struct WithDrawer<Content: View>: View {
 /// The drawer's height as it slides, `shown` of `height`: one value SwiftUI animates, laying
 /// the window out again at each frame, so that what is above the drawer and in it moves with
 /// its edge whatever animates in it. Animating the views moved by the change instead moved each
-/// as it would animate: the Server's control bar, whose words change at once, jumped to where
+/// as it would animate: a bar at a screen's foot, whose words change at once, jumped to where
 /// the drawer was going, over the screen, ahead of its own background and the drawer, and the
 /// tab of the terminal the drawer opened with faded in under the New Terminal button sliding
 /// past it.
@@ -347,27 +349,27 @@ private struct DrawerView: View {
                 .overlay(alignment: .center) {
                     // The edge to drag: a few points tall, over the divider.
                     Color.clear
-                        .frame(height: 8)
+                        .frame(height: zoomed(8))
                         .contentShape(.rect)
                         .pointerStyle(.frameResize(position: .top))
                         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                             .onChanged { value in
-                                let start = dragged ?? min(state.drawerHeight, tallest)
+                                let start = dragged ?? min(zoomed(state.drawerHeight), tallest)
                                 if dragged == nil { dragged = start }
-                                state.drawerHeight = min(max(start - value.translation.height, 120), tallest)
+                                state.drawerHeight = min(max(start - value.translation.height, zoomed(120)), tallest) / state.zoom
                             }
                             .onEnded { _ in dragged = nil })
                 }
-            HStack(spacing: 10) {
+            HStack(spacing: zoomed(10)) {
                 Segments(selected: drawer.part, pick: { state.showDrawer($0) }, segments: [
-                    .init(title: "Terminal", value: .terminal),
-                    .init(title: "Logs", value: .logs),
+                    .init(title: String(localized: "Terminal"), value: .terminal),
+                    .init(title: String(localized: "Logs"), value: .logs),
                 ])
                 switch drawer.part {
                 case .terminal: TerminalTabs()
                 case .logs:
                     Segments(selected: drawer.log, pick: { drawer.log = $0 },
-                             segments: LogSource.allCases.map { .init(title: $0.rawValue, value: $0) })
+                             segments: LogSource.allCases.map { .init(title: $0.title, value: $0) })
                     Spacer(minLength: 0)
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([drawer.log.url(in: state)])
@@ -387,8 +389,8 @@ private struct DrawerView: View {
                 .help("Hide (⌘J)")
                 .accessibilityLabel("Hide Terminal and Logs")
             }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
+            .padding(.horizontal, zoomed(12))
+            .frame(height: zoomed(36))
             Divider()
             ZStack {
                 // Every terminal stays in the window, the one picked on top, so that each keeps
@@ -425,29 +427,29 @@ private struct TerminalTabs: View {
         let drawer = state.drawer
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: zoomed(4)) {
                     ForEach(drawer.terminals) { session in
                         let picked = drawer.terminal == session.id
-                        HStack(spacing: 6) {
+                        HStack(spacing: zoomed(6)) {
                             Button { drawer.terminal = session.id } label: {
                                 Text(session.title)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                    .frame(maxWidth: 160)
+                                    .frame(maxWidth: zoomed(160))
                                     .foregroundStyle(session.ended ? .tertiary : picked ? .primary : .secondary)
                             }
                             .buttonStyle(.plain)
                             Button { drawer.askToClose(session.id) } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                                Image(systemName: "xmark").font(.system(size: zoomed(9), weight: .semibold))
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
                             .help("Close Terminal")
                             .accessibilityLabel("Close Terminal")
                         }
-                        .font(.callout)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
+                        .font(.appCallout)
+                        .padding(.horizontal, zoomed(10))
+                        .frame(height: zoomed(26))
                         .background(picked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .capsule)
                         .id(session.id)
                     }
@@ -491,13 +493,14 @@ private struct TerminalPane: View {
     var body: some View {
         Hosted(session: session, shown: shown)
             .focused(focused, equals: session.id)
-            .padding(EdgeInsets(top: 6, leading: 10, bottom: 4, trailing: 4))
+            .padding(EdgeInsets(top: zoomed(6), leading: zoomed(10), bottom: zoomed(4), trailing: zoomed(4)))
             .background(Color(nsColor: .textBackgroundColor))
     }
 
     private struct Hosted: NSViewRepresentable {
         let session: TerminalSession
         let shown: Bool
+        var size = zoomed(12)
 
         func makeNSView(context: Context) -> NSView {
             let container = NSView()
@@ -513,6 +516,7 @@ private struct TerminalPane: View {
 
         func updateNSView(_ container: NSView, context: Context) {
             session.paint(context.environment.colorScheme)
+            if session.view.font.pointSize != size { session.view.font = .monospacedSystemFont(ofSize: size, weight: .regular) }
         }
     }
 }
@@ -525,6 +529,7 @@ struct LogText: NSViewRepresentable {
     let url: URL
     /// Given its text view as it shows, which then takes the keyboard.
     var shows: (NSTextView) -> Void = { _ in }
+    var size = zoomed(11)
 
     /// How much of a log it holds: 512 KiB of its end at first, then as many UTF-16 units, which
     /// are never more than the bytes they decode from.
@@ -538,7 +543,9 @@ struct LogText: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ scroll: LogScrollView, context: Context) {}
+    func updateNSView(_ scroll: LogScrollView, context: Context) {
+        if scroll.text.font?.pointSize != size { scroll.fit() }
+    }
 
     static func dismantleNSView(_ scroll: LogScrollView, coordinator: Coordinator) {
         coordinator.stop()
@@ -647,7 +654,7 @@ struct LogText: NSViewRepresentable {
 /// the end is in view, else on the line at the top of the view, as far above it as it was. Its
 /// layout is exact, so that each place is where the text is.
 final class LogScrollView: NSScrollView {
-    static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    static var font: NSFont { .monospacedSystemFont(ofSize: zoomed(11), weight: .regular) }
 
     /// Laid out by a layout manager, which places every line where it is, rather than by
     /// estimates of where the lines not yet shown are, which move the view as they come true.
@@ -670,12 +677,21 @@ final class LogScrollView: NSScrollView {
         text.isIncrementalSearchingEnabled = true
         text.font = Self.font
         text.textColor = .labelColor
-        text.textContainerInset = NSSize(width: 10, height: 8)
+        text.textContainerInset = NSSize(width: zoomed(10), height: zoomed(8))
         documentView = text
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Its text and the inset around it at the size the app draws at, keeping the view's place.
+    func fit() {
+        keepingPlace {
+            text.font = Self.font
+            text.textContainerInset = NSSize(width: zoomed(10), height: zoomed(8))
+            return 0
+        }
+    }
 
     /// A new size, as when the view is first shown, the drawer is resized or the find bar shows,
     /// keeps the view's place too.

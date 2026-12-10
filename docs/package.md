@@ -88,11 +88,15 @@ is Ctrl+C's SIGINT to the group. When a server ends unasked, as a start that
 fails or a server that stops restarting its engine does, the app shows the
 failure its serve record names. Switching models stops one server and starts
 the next. The app starts nothing by itself: its window opens on the Server,
-where models download, start and switch, beside the Chat; the menu bar's panel
-and the Chat's composer start and switch them too. The toolbar's switch
-opens the Chat, whose sidebar of conversations ⌘B hides, and the Server's
-button at its end the Server: it shows the model that runs, a spinner while
-one starts and a ring for a download's progress. Models, locks and
+where models download, start and switch, beside the Chat; the menu bar's panel,
+the Chat's composer and a chat with no model answering start them too. Over the
+Server's page a card names the model running or picked, with Start, Stop or
+Switch. The sidebar opens either: its card at the foot the Server, saying what
+it does, with a spinner while a model starts and a ring for a download's
+progress; its Library and New Chat the Chat, with all chats or the pinned ones
+listed beside the open one; its models the Server with that model picked. ⌘B
+hides the sidebar and the list, and the Server's button
+then shows at the toolbar's end. Models, locks and
 downloads are the ones a packaged `splash` uses, in `~/Library/Application
 Support/Splash`, its models in the data directory `SPLASH_DATA_DIR` names where
 it names one, and the Hugging Face cache, where the user's login shell has
@@ -193,6 +197,11 @@ drawer, ⌘J or the toolbar's terminal button,
 holds terminals, each the user's login shell in the home folder, or for a coding
 agent in its folder, through
 SwiftTerm, and the server's and the downloads' logs as they are written.
+View's Zoom In, ⌘+
+or ⌘=, Zoom Out, ⌘−, and Actual Size, ⌘0, draw the app at 80 to 125% of its
+size, kept for the next launch; the title bar and the toolbar's buttons stay the
+system's size, and the percentage shows over the window for two seconds, with
+buttons that change it.
 Quitting stops what runs. A quit from ⌘Q, the menus or the Dock asks first
 where it would cut off requests the model is answering, a download or a program
 a terminal runs; one from a script, the system as it logs out, a signal or an
@@ -203,6 +212,20 @@ chat page's (`server/favicon.svg`). `make check-app` runs its tests, one at a
 time; with `SPLASH_RUNTIME` naming a packaged runtime and `SPLASH_APP_MODELS`
 installed models, they also drive the app end to end and, with
 `SPLASH_APP_SNAPSHOTS`, render its windows to that folder.
+
+### Languages
+
+The app speaks the language macOS picks for it: English, or Simplified Chinese.
+Its code writes English, and `app/Localization/zh-Hans.lproj/Localizable.strings`
+gives each of those strings in Chinese, by the English text. The packaged app
+carries the folders in `Contents/Resources`; a build run from `.build`, the
+tests' among them, has none and shows English. A string a SwiftUI view takes as
+a literal is looked up by itself; one built as a `String` is written
+`String(localized:)`, as one sentence with its values in it, not joined from
+parts, so that a translation can order it. The transcript's page takes its few
+words from the app. What the runtime reports, as a failure's own message or the
+engine's reason for turning the SSD cache off, and what the app writes to its
+logs and sends the model, stays English.
 
 ### Updates
 

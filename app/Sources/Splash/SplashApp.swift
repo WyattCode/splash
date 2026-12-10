@@ -11,13 +11,15 @@ struct SplashApp: App {
         Window("Splash", id: "main") {
             MainView()
                 .environment(state)
+                .tint(.splash)
         }
-        .defaultSize(width: 1120, height: 780)
+        .defaultSize(width: zoomed(1280), height: zoomed(800))
         .commands { SplashCommands(state: state, updates: updates) }
 
         MenuBarExtra {
             MenuBarPanel()
                 .environment(state)
+                .tint(.splash)
         } label: {
             Image(nsImage: SplashMark.menuBarImage(serving: state.server.answers))
                 .accessibilityLabel("Splash")
@@ -56,14 +58,13 @@ struct SplashCommands: Commands {
             .keyboardShortcut("n")
             .disabled(!state.available)
         }
-        // The toolbar holds the switch to the Chat and the Server's button; it is not to be
-        // hidden. The sidebar is.
+        // The toolbar is not to be hidden. The sidebar is.
         CommandGroup(replacing: .toolbar) {
             Button(shows && state.showsSidebar ? "Hide Sidebar" : "Show Sidebar") {
                 if shows { state.toggleSidebar() } else { inWindow { state.showsSidebar = true } }
             }
             .keyboardShortcut("b")
-            .disabled(!state.available || state.section == .server)
+            .disabled(!state.available)
             Button(shows && state.showsDrawer ? "Hide Terminal and Logs" : "Show Terminal and Logs") {
                 if shows { state.toggleDrawer() } else { inWindow { state.showDrawer(state.drawer.part) } }
             }
@@ -77,6 +78,16 @@ struct SplashCommands: Commands {
             }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(!state.available)
+            Divider()
+            Button("Zoom In") { state.zoomIn() }
+                .keyboardShortcut("+")
+                .disabled(!state.available)
+            Button("Zoom Out") { state.zoomOut() }
+                .keyboardShortcut("-")
+                .disabled(!state.available)
+            Button("Actual Size") { state.zoomToActualSize() }
+                .keyboardShortcut("0")
+                .disabled(!state.available)
             Divider()
             Button("Server") { inWindow { state.section = .server } }
                 .keyboardShortcut("1")
@@ -120,8 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override convenience init() {
         guard let runtime = Runtime.locate() else {
             let alert = NSAlert()
-            alert.messageText = "Splash is damaged"
-            alert.informativeText = "Its runtime is missing. Download Splash again."
+            alert.messageText = String(localized: "Splash is damaged")
+            alert.informativeText = String(localized: "Its runtime is missing. Download Splash again.")
             alert.runModal()
             exit(1)
         }
@@ -249,10 +260,10 @@ private final class QuitQuestion: NSObject {
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Quit Splash?"
+        alert.messageText = String(localized: "Quit Splash?")
         alert.informativeText = message
         // Return chooses the first, Escape Cancel, as AppKit gives an alert's buttons.
-        for (title, action) in [("Quit", #selector(quitChosen)), ("Cancel", #selector(cancelChosen))] {
+        for (title, action) in [(String(localized: "Quit"), #selector(quitChosen)), (String(localized: "Cancel"), #selector(cancelChosen))] {
             let button = alert.addButton(withTitle: title)
             button.target = self
             button.action = action

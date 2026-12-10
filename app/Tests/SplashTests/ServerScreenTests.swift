@@ -281,16 +281,20 @@ extension ServerScreenTests {
         }
         let state = fake.state()
         await state.launch()
+        state.showsLaunchOptions = true
         return state
     }
+
+    /// The height of the card over the page, with its margins, while nothing is under its buttons.
+    static let cardHeight: CGFloat = 220
 }
 
 extension ServerScreenTests {
-    /// A switch of models changes the control bar at once: each frame drawn through a change shows
-    /// the bar of the state before it or of the state after it, never both over each other, as a
+    /// A switch of models changes the card over the page at once: each frame drawn through a change
+    /// shows the card of the state before it or of the state after it, never both over each other, as a
     /// cross-fade drew them. The check leaves the row picked before at once, never fading there,
     /// so that one shows at a time.
-    @Test func aSwitchChangesTheControlBarAtOnce() async throws {
+    @Test func aSwitchChangesTheCardAtOnce() async throws {
         let fake = try FakeRuntime("splash-switch", launcher: "stepped_server")
         defer { try? FileManager.default.removeItem(at: fake.root) }
         let state = try await Self.launchedWithModels(fake)
@@ -310,10 +314,10 @@ extension ServerScreenTests {
             return (0..<picture.pixelsHigh).map { Data(bytes: data + $0 * picture.bytesPerRow, count: picture.bytesPerRow) }
         }
         let scale = CGFloat(try #require(await Snapshot.picture(of: window)).pixelsHigh) / window.frame.height
-        // The bar's words and buttons: its bottom 48 points, under its divider, from 150 points
-        // in, past the mark, which takes its pose within `glide`.
-        let barRows = Int(48 * scale), skip = Int(150 * scale) * 4
-        func bar(_ rows: [Data]) -> [Data] { rows.suffix(barRows).map { $0.dropFirst(skip) } }
+        // The card's words and buttons: the rows it takes under the toolbar, from 170 points past
+        // the sidebar, past the mark, which takes its pose within `glide`.
+        let cardEnd = Int((toolbarHeight + Self.cardHeight) * scale), skip = Int((navigationWidth + 1 + 170) * scale) * 4
+        func bar(_ rows: [Data]) -> [Data] { rows[Int(toolbarHeight * scale)..<cardEnd].map { $0.dropFirst(skip) } }
         /// The frames drawn through `change`, as rows, with those before it and once it has changed
         /// and stopped changing, which a slow Mac, as a virtual one is, reaches long after the
         /// animations' length.
@@ -338,14 +342,16 @@ extension ServerScreenTests {
         let pick = try await frames { state.selection = qwen }
         #expect(bar(pick.before) != bar(pick.after))
         #expect(pick.drawn.allSatisfy { bar($0) == bar(pick.before) || bar($0) == bar(pick.after) }, "picking \(qwen)")
-        // The rows of the screen that the pick changes, above the bar: those of the check that
-        // goes, on Flint's row, under those of the one that comes, on Qwen3.8-27B's.
-        let changed = (0..<(pick.after.count - barRows)).filter { pick.before[$0] != pick.after[$0] }
+        // The rows of the page that the pick changes, under the card and past the sidebar: those of
+        // the check that goes, on Flint's row, under those of the one that comes, on Qwen3.8-27B's.
+        let sidebar = Int((navigationWidth + 1) * scale) * 4
+        let changed = (cardEnd..<pick.after.count).filter { pick.before[$0].dropFirst(sidebar) != pick.after[$0].dropFirst(sidebar) }
         let gap = try #require(zip(changed, changed.dropFirst()).max { $0.1 - $0.0 < $1.1 - $1.0 })
         let gone = changed.filter { $0 >= gap.1 }
         // A frame that the pick is yet to reach has the check there whole.
         #expect(!gone.isEmpty && pick.drawn.allSatisfy { frame in
-            gone.allSatisfy { frame[$0] == pick.after[$0] } || gone.allSatisfy { frame[$0] == pick.before[$0] }
+            gone.allSatisfy { frame[$0].dropFirst(sidebar) == pick.after[$0].dropFirst(sidebar) }
+                || gone.allSatisfy { frame[$0].dropFirst(sidebar) == pick.before[$0].dropFirst(sidebar) }
         }, "the check leaves Flint's row at once")
 
         let switching = try await frames { state.start(qwen) }
@@ -377,12 +383,11 @@ extension ServerScreenTests {
         let window = await Snapshot.window(MainView().environment(state), size: ServerPictures.size, appearance: .aqua)
         defer { window.orderOut(nil) }
         pump(0.5)
-        /// The page's first 140 points under the toolbar, Activity's card, as drawn now.
-        func top() async throws -> Data {
+        /// The page's first 140 points under the card, Activity's, as drawn now.
+        func top() async throws -> [Data] {
             let picture = try #require(await Snapshot.picture(of: window))
             let scale = CGFloat(picture.pixelsHigh) / window.frame.height
-            let first = Int(((window.frame.height - window.contentLayoutRect.maxY) * scale).rounded(.up))
-            return Data(bytes: try #require(picture.bitmapData) + first * picture.bytesPerRow, count: Int(140 * scale) * picture.bytesPerRow)
+            return Array(Self.page(picture, of: window, below: Self.cardHeight).prefix(Int(140 * scale)))
         }
         for model in [qwen, flint] {
             let before = try await top()
@@ -428,11 +433,13 @@ extension ServerScreenTests {
         return (before, drawn, after)
     }
 
-    /// The pixels of `picture`, of `window`, in the page's part between the toolbar and the control
-    /// bar, from `left` to `right` points in from the window's left edge, a row at a time.
-    static func page(_ picture: NSBitmapImageRep, of window: NSWindow, left: CGFloat = 0, right: CGFloat? = nil) -> [Data] {
+    /// The pixels of `picture`, of `window`, in the page's part between `below` points under the
+    /// toolbar, where the Server's card is over its page, and the window's last 80 points, from
+    /// `left` to `right` points in from the window's left edge, a row at a time.
+    static func page(_ picture: NSBitmapImageRep, of window: NSWindow, left: CGFloat = navigationWidth + 1,
+                     right: CGFloat? = nil, below: CGFloat = 0) -> [Data] {
         let scale = CGFloat(picture.pixelsHigh) / window.frame.height
-        let top = Int(((window.frame.height - window.contentLayoutRect.maxY) * scale).rounded(.up))
+        let top = Int(((window.frame.height - window.contentLayoutRect.maxY + below) * scale).rounded(.up))
         let bottom = Int((window.frame.height - 80) * scale)
         let bytes = picture.bitsPerPixel / 8
         let from = Int(left * scale) * bytes, to = Int((right ?? window.frame.width) * scale) * bytes
@@ -440,10 +447,10 @@ extension ServerScreenTests {
         return (top..<bottom).map { Data(bytes: data + $0 * picture.bytesPerRow + from, count: to - from) }
     }
 
-    /// Whether `picture` shows a warning sign's yellow anywhere in the page's part.
-    static func showsWarning(_ picture: NSBitmapImageRep, of window: NSWindow) -> Bool {
+    /// Whether `picture` shows a warning sign's yellow anywhere in the page's part, from `left` points in.
+    static func showsWarning(_ picture: NSBitmapImageRep, of window: NSWindow, left: CGFloat = navigationWidth + 1) -> Bool {
         let bytes = picture.bitsPerPixel / 8
-        return page(picture, of: window).contains { row in
+        return page(picture, of: window, left: left).contains { row in
             stride(from: 0, to: row.count - 2, by: bytes).contains { i in
                 let (r, g, b) = (Int(row[row.startIndex + i]), Int(row[row.startIndex + i + 1]), Int(row[row.startIndex + i + 2]))
                 return r > 180 && g > 130 && b < r - 100
@@ -483,14 +490,15 @@ extension ServerScreenTests {
         state.options["--port"] = String(fake.port)
         let window = await Self.serverWindow(state, picked: qwen)
         defer { window.orderOut(nil) }
-        // Still once the page shows Starting…: the control bar under it goes on moving while the
-        // server starts.
-        let start = try await Self.pictures(of: window, same: { Self.page($0, of: window) == Self.page($1, of: window) }) {
+        func page(_ picture: NSBitmapImageRep) -> [Data] { Self.page(picture, of: window, below: Self.cardHeight) }
+        // Still once the page shows Starting…: the card over it goes on moving while the server
+        // starts.
+        let start = try await Self.pictures(of: window, same: { page($0) == page($1) }) {
             state.start(qwen)
         }
-        let before = Self.page(start.before, of: window), after = Self.page(start.after, of: window)
+        let before = page(start.before), after = page(start.after)
         #expect(state.server.phase == .starting && before != after)
-        let between = start.drawn.filter { Self.page($0.picture, of: window) != before && Self.page($0.picture, of: window) != after }.count
+        let between = start.drawn.filter { page($0.picture) != before && page($0.picture) != after }.count
         #expect(between == 0, "\(between) of \(start.drawn.count) frames drew the phrase between none and Starting…")
     }
 
@@ -598,9 +606,10 @@ extension ServerScreenTests {
         pump(0.3)
         let stop = try await Self.pictures(of: window) { state.stop() }
         keep("stop", stop)
-        #expect(Self.showsWarning(stop.before, of: window), "the note was not in the window")
+        // A page alone has no sidebar to leave out.
+        #expect(Self.showsWarning(stop.before, of: window, left: 0), "the note was not in the window")
         let left = try warning()
-        #expect(!Self.showsWarning(stop.after, of: window) && left == nil, "the note stayed after the model stopped")
+        #expect(!Self.showsWarning(stop.after, of: window, left: 0) && left == nil, "the note stayed after the model stopped")
     }
 
     /// Restore Defaults coming and going moves nothing on the page: the launch options' header
@@ -617,8 +626,9 @@ extension ServerScreenTests {
         for value in ["\(limit)G", nil] {
             // The page's left part, the options' names: none of it changes.
             let change = try await Self.pictures(of: window) { state.options["--max-memory"] = value }
-            let before = Self.page(change.before, of: window, right: 400)
-            let moved = (change.drawn.map(\.picture) + [change.after]).filter { Self.page($0, of: window, right: 400) != before }.count
+            let names = navigationWidth + 400
+            let before = Self.page(change.before, of: window, right: names)
+            let moved = (change.drawn.map(\.picture) + [change.after]).filter { Self.page($0, of: window, right: names) != before }.count
             #expect(moved == 0, "setting the memory limit to \(value ?? "Auto") moved the page in \(moved) frames")
         }
     }
@@ -658,8 +668,9 @@ extension ServerScreenTests {
         pump(0.3)
         let scale = CGFloat(try #require(await Snapshot.picture(of: window)).pixelsHigh) / window.frame.height
         let dismiss = try await Self.pictures(of: window) { state.server.dismissFailure() }
-        let before = Self.page(dismiss.before, of: window)
-        let shifts = (dismiss.drawn.map(\.picture) + [dismiss.after]).map { Self.shift(of: Self.page($0, of: window), from: before, scale: scale) }
+        let before = Self.page(dismiss.before, of: window, below: Self.cardHeight)
+        let shifts = (dismiss.drawn.map(\.picture) + [dismiss.after])
+            .map { Self.shift(of: Self.page($0, of: window, below: Self.cardHeight), from: before, scale: scale) }
         // The scroll moves on the display's frames, and a picture is taken between them: less than
         // a frame of `settle`'s motion at its fastest, some 16 points for a notice's 100.
         #expect(shifts.allSatisfy { abs($0) <= 16 }, "the page in view moved by \(shifts) points")
@@ -815,6 +826,7 @@ extension ServerScreenTests {
     @Test func openingAdvancedAtThePagesEndMovesNothingUp() async throws {
         let (state, folder) = AppState.forTests()
         defer { try? FileManager.default.removeItem(at: folder) }
+        state.showsLaunchOptions = true
         let window = await Snapshot.window(GroupedPage(column: 640) { LaunchOptionsSample() }.environment(state),
                                            size: ServerPictures.size, appearance: .aqua)
         defer { window.orderOut(nil) }
@@ -850,6 +862,7 @@ extension ServerScreenTests {
     @Test func closingAdvancedWhileItUnfoldsEndsTheScroll() async throws {
         let (state, folder) = AppState.forTests()
         defer { try? FileManager.default.removeItem(at: folder) }
+        state.showsLaunchOptions = true
         let row = ScrollTarget()
         let window = await Snapshot.window(GroupedPage(column: 640) { LaunchOptionsSample(row: row) }.environment(state),
                                            size: ServerPictures.size, appearance: .aqua)
@@ -917,12 +930,12 @@ extension ServerScreenTests {
         defer { window.orderOut(nil) }
         pump(0.3)
         /// The middle, in points from the window's top, of the dark pixels from `left` to `right`
-        /// points in, in the page's part.
+        /// points in, in the page's part: dark in every channel, as text is and the green block isn't.
         func middle(_ picture: NSBitmapImageRep, _ left: CGFloat, _ right: CGFloat) -> CGFloat? {
             let rows = Self.page(picture, of: window, left: left, right: right), bytes = picture.bitsPerPixel / 8
             let dark = rows.indices.filter { y in
                 stride(from: 0, to: rows[y].count - 2, by: bytes).contains { i in
-                    (Int(rows[y][rows[y].startIndex + i]) + Int(rows[y][rows[y].startIndex + i + 1]) + Int(rows[y][rows[y].startIndex + i + 2])) / 3 < 110
+                    max(rows[y][rows[y].startIndex + i], rows[y][rows[y].startIndex + i + 1], rows[y][rows[y].startIndex + i + 2]) < 110
                 }
             }
             guard let first = dark.first, let last = dark.last else { return nil }
@@ -930,8 +943,10 @@ extension ServerScreenTests {
         }
         let change = try await Self.pictures(of: window) { sample.grown = true }
         // The row's label, at the column's start, and the button's title, at its end.
+        let start = (window.frame.width - 640) / 2
         func apart(_ picture: NSBitmapImageRep) -> CGFloat? {
-            guard let label = middle(picture, 110, 300), let title = middle(picture, 560, 730) else { return nil }
+            guard let label = middle(picture, start, start + 190),
+                  let title = middle(picture, start + 450, start + 640) else { return nil }
             return title - label
         }
         let settled = try #require(apart(change.after))
@@ -948,9 +963,8 @@ extension ServerScreenTests {
 @MainActor
 @Suite(.serialized, .enabled(if: Snapshot.directory != nil))
 struct ServerPictures {
-    /// About the window's least size, at which the column the screen's cards are in reaches under
-    /// the toolbar's controls at its start.
-    static let size = CGSize(width: 820, height: 620)
+    /// The window's least width, tall enough for the launch options' rows under the card.
+    static let size = CGSize(width: leastWindowWidth, height: 800)
 
     @Test func atItsTopAndScrolled() async throws {
         let fake = try FakeRuntime("splash-server-pictures", launcher: "stepped_server")

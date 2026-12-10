@@ -38,7 +38,7 @@ struct TranscriptTests {
         #expect(messages[0]["documents"] as? [[String: String]] == [["name": "Plan.pdf", "details": "1 page · \(Format.size(900))"]])
         #expect(messages[2]["documents"] as? [[String: String]] == [])
         #expect(messages[0]["line"] is NSNull && messages[0]["error"] is NSNull && messages[0]["details"] as? String == "")
-        #expect(messages[1]["line"] as? [String: AnyHashable] == ["verb": "Thinking", "facts": "1.2K tokens · 3.2s", "since": NSNull()])
+        #expect(messages[1]["line"] as? [String: AnyHashable] == ["verb": "Thinking", "facts": "\(Format.count(1_200)) tokens · \(Format.seconds(3.2))", "since": NSNull()])
         #expect(messages[1]["details"] as? String == "Name of a/Big-GGUF:Q4 · 38 tok/s · Stopped")
         #expect(messages[1]["live"] as? Bool == false)
         // The reply that streams, the last.
@@ -640,9 +640,9 @@ struct TranscriptTests {
             return String(read.getBoundingClientRect().top) + ' ' + articles[12].offsetHeight
             """)
         let after = try await settled({ try await run("return String(read.getBoundingClientRect().top) + ' ' + read.previousElementSibling.offsetHeight") }) {
-            $0 == "100 39"
+            $0 == "100 46"
         }
-        #expect(read == "100 3000" && after == "100 39", "where it is, and how tall the message above it")
+        #expect(read == "100 3000" && after == "100 46", "where it is, and how tall the message above it")
         // All of them in a copy of the page.
         let copied = try await settled({ try await run("""
             getSelection().selectAllChildren(document.getElementById('messages'))

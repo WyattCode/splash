@@ -12,14 +12,14 @@ const transcript = (() => {
   // window's worth. The Markdown of those before comes after it has shown (markdown.later).
   const firstScreen = 6000;
   // How the page lays out a message's text, for the room one not drawn yet keeps (page.estimator):
-  // the user's words in their bubble, 22 px a row, which leaves the column's first 80 px clear and
-  // pads them 16 px at either side, under their attachments (page.css, transcript.css); a reply's
-  // Markdown across the column, 24 px a paragraph's row, its blocks 14 px apart less the 5 px their
+  // the user's words in their bubble, 24 px a row, which leaves the column's first 80 px clear and
+  // pads them 21 px at either side, under their attachments (page.css, transcript.css); a reply's
+  // Markdown across the column, 28 px a paragraph's row, its blocks 14 px apart less the 8 px their
   // rows leave over and under them (markdown.css), over its actions and under its line and why it
   // stopped short (transcript.css).
   const estimate = page.estimator(messages);
-  const userText = attached => ({inset: 112, row: 22, gap: null, around: 17 + (attached ? 128 : 0)});
-  const replyText = (line, error) => ({inset: 0, row: 24, gap: 9, around: 26 + (line ? 31 : 0) + (error ? 25 : 0)});
+  const userText = attached => ({inset: 122, row: 24, gap: null, around: 22 + (attached ? 128 : 0)});
+  const replyText = (line, error) => ({inset: 0, row: 28, gap: 6, around: 27 + (line ? 32 : 0) + (error ? 26 : 0)});
 
   // The messages drawn, by id: their element, the message as last given, and of a reply, its
   // texts as they show, which let out what streams at an even pace (page.paced).
@@ -29,14 +29,15 @@ const transcript = (() => {
   let conversation = null;
   let askAgain = {enabled: false, help: ''};
 
-  const replyMarkup =
+  // Made as a reply is drawn, once the page has the app's words.
+  const replyMarkup = () =>
     '<div class="line"><button type="button" class="hover toggle"><span class="glyph chevron"></span>' +
     '<span class="verb"></span><span class="facts"></span></button>' +
     '<div class="thought"><div class="fold"><div class="reasoning"><div class="text"><div></div></div></div></div></div></div>' +
     '<div class="markdown"></div>' +
     '<p class="error"><span class="glyph warning"></span><span class="message"></span></p>' +
-    '<div class="actions"><button type="button" class="hover copy-reply" title="Copy" aria-label="Copy Reply">' + markdown.copyGlyphs +
-    '</button><button type="button" class="hover again" aria-label="Ask Again"><span class="glyph again"></span></button>' +
+    `<div class="actions"><button type="button" class="hover copy-reply" title="${page.say('Copy')}" aria-label="${page.say('Copy Reply')}">` + markdown.copyGlyphs +
+    `</button><button type="button" class="hover again" aria-label="${page.say('Ask Again')}"><span class="glyph again"></span></button>` +
     '<span class="details"></span></div>';
 
   // Draws `message`; a reply's Markdown `later` where it is above a conversation's first screen.
@@ -46,7 +47,7 @@ const transcript = (() => {
       const element = document.createElement('article');
       element.className = message.role === 'user' ? 'user' : 'reply';
       element.dataset.id = message.id;
-      element.innerHTML = message.role === 'user' ? '<div class="attachments"></div><p class="bubble"></p>' : replyMarkup;
+      element.innerHTML = message.role === 'user' ? '<div class="attachments"></div><p class="bubble"></p>' : replyMarkup();
       follow.keep(element);
       view = {element, message: null, shown: null};
       if (message.role !== 'user') {

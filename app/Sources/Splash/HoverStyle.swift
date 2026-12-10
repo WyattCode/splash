@@ -5,8 +5,8 @@ import SwiftUI
 /// while disabled.
 struct HoverStyle: ButtonStyle {
     /// Room between the label and the highlight's edge.
-    var padding = EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6)
-    var shape = AnyShape(.rect(cornerRadius: 7))
+    var padding = EdgeInsets(top: zoomed(3), leading: zoomed(6), bottom: zoomed(3), trailing: zoomed(6))
+    var shape = AnyShape(.rect(cornerRadius: zoomed(7)))
     var held = false
     /// Whether the pointer is over what the button is part of, for a row with a button of its own
     /// laid over it, which takes the pointer from the label; nil for the label's own hover.
@@ -43,7 +43,7 @@ extension ButtonStyle where Self == HoverStyle {
     /// The highlight on the label's own bounds, for a label that pads itself.
     static var hoverFlush: HoverStyle { HoverStyle(padding: EdgeInsets()) }
     /// The highlight across a row of a form, which keeps its text where the row's other text is.
-    static var hoverRow: HoverStyle { HoverStyle(padding: EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)) }
+    static var hoverRow: HoverStyle { HoverStyle(padding: EdgeInsets(top: zoomed(4), leading: zoomed(8), bottom: zoomed(4), trailing: zoomed(8))) }
     /// `hoverRow` for a row with a button of its own laid over it (`HoverStyle.hovered`).
     static func hoverRow(hovered: Bool) -> HoverStyle { HoverStyle(padding: Self.hoverRow.padding, hovered: hovered) }
 }
@@ -51,7 +51,7 @@ extension ButtonStyle where Self == HoverStyle {
 extension View {
     /// Undoes `hoverRow`'s room, so that the row's text stays in line with the form's.
     func hoverRowAligned() -> some View {
-        padding(.horizontal, -8).padding(.vertical, -4)
+        padding(.horizontal, -zoomed(8)).padding(.vertical, -zoomed(4))
     }
 }
 
@@ -63,10 +63,10 @@ struct RowMenuButton<Actions: View>: View {
 
     var body: some View {
         Menu(content: actions) {
-            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 24, height: 24)
+            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: zoomed(24), height: zoomed(24))
         }
         .menuStyle(.button)
-        .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.rect(cornerRadius: 6))))
+        .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.rect(cornerRadius: zoomed(6)))))
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.trailing, trailing)
@@ -107,7 +107,7 @@ extension CopyButton where Label == CopyGlyph {
 /// The mark of a control that opens a popup menu.
 struct MenuChevron: View {
     var body: some View {
-        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+        Image(systemName: "chevron.up.chevron.down").font(.system(size: zoomed(9), weight: .semibold)).foregroundStyle(.secondary)
     }
 }
 
@@ -138,15 +138,15 @@ struct DisclosureRow: View {
         Button {
             withAnimation(Motion.settle) { open.toggle() }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: zoomed(6)) {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .accessibilityHidden(true)
                 Text(title)
                 if let detail {
-                    Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    Text(detail).font(.appCallout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                 }
                 Spacer()
             }

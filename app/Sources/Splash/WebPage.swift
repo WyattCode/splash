@@ -16,6 +16,7 @@ final class WebPage: NSObject {
     private let page: URL?
     private let scripts: [URL]
     private let glyphs: [String: Glyph]
+    private let words: [String: String]
     /// The schemes the page loads from the app, as the Chat's images, and what serves each.
     private let schemes: [String: any WKURLSchemeHandler]
     private(set) var webView: WKWebView?
@@ -26,9 +27,10 @@ final class WebPage: NSObject {
     private var reloads: [ContinuousClock.Instant] = []
 
     /// The page `name`.html in `folder` of the app's resources, drawing `glyphs` besides the
-    /// symbols of page.css.
-    init(_ name: String, in folder: String, runtime: Runtime, glyphs: [String: Glyph],
+    /// symbols of page.css, and saying `words` in place of its own English ones.
+    init(_ name: String, in folder: String, runtime: Runtime, glyphs: [String: Glyph], words: [String: String],
          schemes: [String: any WKURLSchemeHandler]) {
+        self.words = words
         page = Bundle.resources.url(forResource: name, withExtension: "html", subdirectory: folder)
         scripts = runtime.markdownScripts
         self.glyphs = Self.glyphs.merging(glyphs) { _, own in own }
@@ -55,8 +57,14 @@ final class WebPage: NSObject {
         // A drop would load what was dropped in place of the page.
         view.unregisterDraggedTypes()
         view.navigationDelegate = self
+        view.pageZoom = Zoom.shared.factor
         view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         webView = view
+    }
+
+    /// Draws the page at `factor` of its size, as a browser zooms one.
+    func zoom(to factor: Double) {
+        webView?.pageZoom = factor
     }
 
     /// Calls `body` in the page, with `value` as the JSON string `json`; nothing before it has loaded.
@@ -96,6 +104,11 @@ final class WebPage: NSObject {
         }
     }
 
+    private struct Setup: Encodable {
+        let glyphs: [String: Glyph]
+        let words: [String: String]
+    }
+
     /// The symbols page.css draws, by name.
     private static let glyphs = [
         "chevron": Glyph("chevron.right", size: 10, weight: .semibold),
@@ -118,7 +131,7 @@ extension WebPage: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
-        call("page.setup(JSON.parse(json))", with: ["glyphs": glyphs])
+        call("page.setup(JSON.parse(json))", with: Setup(glyphs: glyphs, words: words))
         didLoad()
     }
 

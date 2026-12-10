@@ -3,17 +3,17 @@ import SwiftUI
 /// The measures of a page of grouped cards, as a grouped form keeps them.
 enum Grouped {
     /// Around the cards, in the column.
-    static let margin: CGFloat = 20
+    @MainActor static var margin: CGFloat { zoomed(26) }
     /// Between one section's end and the next one's header.
-    static let spacing: CGFloat = 20
+    @MainActor static var spacing: CGFloat { zoomed(30) }
     /// From a card's edges to its rows' content and separators, and its header's and footer's.
-    static let inset: CGFloat = 10
+    @MainActor static var inset: CGFloat { zoomed(18) }
     /// Above and below a row's content.
-    static let rowPadding: CGFloat = 10
+    @MainActor static var rowPadding: CGFloat { zoomed(16) }
     /// The line of a row's labeled control: a control taller than its label reaches into the row's
     /// padding.
-    static let line: CGFloat = 20
-    static let corner: CGFloat = 11
+    @MainActor static var line: CGFloat { zoomed(24) }
+    @MainActor static var corner: CGFloat { zoomed(16) }
 }
 
 /// A page of sections of rows in cards, as a grouped form draws them, laid out whole, once, in a
@@ -79,7 +79,7 @@ struct GroupedSection<Content: View, Header: View, Footer: View>: View {
                             }
                             if !footers.isEmpty {
                                 VStack(alignment: .leading, spacing: 0) { ForEach(footers) { $0 } }
-                                    .font(.subheadline)
+                                    .font(.appSubheadline)
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, Grouped.inset)
                                     .padding(.vertical, Grouped.inset)
@@ -134,7 +134,7 @@ struct GroupedLabeledContent: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline) {
             configuration.label
-            Spacer(minLength: 16)
+            Spacer(minLength: zoomed(16))
             // Moving with its row as one (`geometryGroup`): a button's title, redrawn as it was
             // enabled, as the suggestions' Download buttons are as a first download ends, left its
             // bezel for where the row ends up as the row moved down.
@@ -148,7 +148,7 @@ struct GroupedSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             configuration.label
-            Spacer(minLength: 16)
+            Spacer(minLength: zoomed(16))
             Toggle("", isOn: configuration.$isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
