@@ -95,24 +95,52 @@ struct GroupedSection<Content: View, Header: View, Footer: View>: View {
 
     private func card(_ rows: SubviewsCollection) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows) { row in
-                Group {
-                    row
-                        .padding(.horizontal, Grouped.inset)
-                        .padding(.vertical, Grouped.rowPadding)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if row.id != rows.last?.id {
-                        Rectangle()
-                            .fill(.quaternary.opacity(0.5))
-                            .frame(height: 1)
-                            .padding(.horizontal, Grouped.inset)
-                    }
-                }
-                .transition(Motion.comingAndGoing)
-            }
+            ForEach(rows) { row in cardRow(row, ruled: row.id != rows.first?.id) }
         }
         // A grouped form's card, a shade off the window in either appearance.
         .background(Color(nsColor: .quaternarySystemFill), in: .rect(cornerRadius: Grouped.corner))
+        // Its rows within it as it grows and shrinks.
+        .clipShape(.rect(cornerRadius: Grouped.corner))
+    }
+}
+
+/// A row of a card, `ruled` off from the row above it by a line that moves with it; a `Fold`, whose
+/// rows rule themselves, as it is.
+@MainActor @ViewBuilder private func cardRow(_ row: Subview, ruled: Bool) -> some View {
+    let fold = row.containerValues.fold
+    Group {
+        if fold {
+            row
+        } else {
+            if ruled {
+                Rectangle()
+                    .fill(.quaternary.opacity(0.5))
+                    .frame(height: 1)
+                    .padding(.horizontal, Grouped.inset)
+            }
+            row
+                .padding(.horizontal, Grouped.inset)
+                .padding(.vertical, Grouped.rowPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    .transition(fold ? Motion.unfolding : Motion.comingAndGoing)
+}
+
+/// The rows of a card that a disclosure folds and unfolds, as one block, never the card's first:
+/// uncovered from the top as what follows moves down, and covered as it moves up (`Motion.unfolding`),
+/// so that neither is drawn over the other. Within it, rows come and go as a card's do.
+struct Fold<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        // A stack outside the rows' group, so that the card takes them as one row.
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in cardRow(row, ruled: true) }
+            }
+        }
+        .containerValue(\.fold, true)
     }
 }
 
@@ -126,6 +154,11 @@ extension GroupedSection where Header == EmptyView, Footer == EmptyView {
     init(@ViewBuilder content: () -> Content) {
         self.init(content: content, header: { EmptyView() }) { EmptyView() }
     }
+}
+
+extension ContainerValues {
+    /// Whether a row of a card is a `Fold`.
+    @Entry var fold = false
 }
 
 /// A labeled control as a grouped form lays one out: the label at the row's start, the control at its

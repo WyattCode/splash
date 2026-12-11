@@ -496,23 +496,28 @@ struct RequestLog: View {
     var body: some View {
         DisclosureRow(title: String(localized: "Requests"), open: $open, detail: totals)
         if open {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if requests.isEmpty {
-                        Text("No requests yet.").font(.appCallout).foregroundStyle(.tertiary).frame(height: zoomed(22))
+            Fold {
+                // Eight whole rows, clear of the box's edges, so that followed at the latest the
+                // first line shows whole.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if requests.isEmpty {
+                            Text("No requests yet.").font(.appCallout).foregroundStyle(.tertiary).frame(height: zoomed(22))
+                        }
+                        ForEach(requests) { request in
+                            RequestRow(request: request)
+                        }
                     }
-                    ForEach(requests) { request in
-                        RequestRow(request: request)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, zoomed(10))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(zoomed(10))
+                .frame(height: zoomed(22) * 8)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .padding(.vertical, zoomed(8))
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: zoomed(8)))
             }
-            .frame(height: zoomed(180))
-            .defaultScrollAnchor(.top, for: .alignment)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: zoomed(8)))
         }
     }
 
@@ -552,23 +557,29 @@ private struct RequestRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.system(size: zoomed(11)))
                     Text(end.message ?? "").foregroundStyle(.secondary)
                 case .done, .started:
-                    Text(tokens(end.output ?? 0))
+                    Text(tokens(end.output ?? 0)).modifier(TokensColumn())
                     Text(Self.facts(end)).foregroundStyle(.secondary)
                 }
             } else if request.gone {
                 Text("Ended").foregroundStyle(.secondary)
             } else {
                 let input = request.input ?? 0
-                ProgressView().controlSize(.mini)
+                let spinner = ProgressView().controlSize(.mini)
                 switch request.stage {
                 case .waiting(let why):
+                    spinner
                     Text(why)
                     Text("\(input.formatted()) in").foregroundStyle(.secondary)
                 case .reading(let read):
+                    spinner
                     Text("Reading \(Int(Double(read) / Double(max(input, 1)) * 100))%")
                     Text("\(read.formatted()) of \(input.formatted()) in").foregroundStyle(.secondary)
                 case .answering(let written):
-                    Text(tokens(written))
+                    HStack(spacing: zoomed(8)) {
+                        spinner
+                        Text(tokens(written))
+                    }
+                    .modifier(TokensColumn())
                     Text("Answering · \(input.formatted()) in").foregroundStyle(.secondary)
                 }
             }
@@ -591,6 +602,14 @@ private struct RequestRow: View {
          end.input.map { String(localized: "\($0.formatted()) in") },
          end.cached.flatMap { $0 > 0 ? String(localized: "\($0.formatted()) cached") : nil }]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The column of the tokens a request wrote, or has so far: their units under one another, so that
+/// what follows lines up from row to row and stays where it is as the request ends.
+private struct TokensColumn: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(minWidth: zoomed(104), alignment: .trailing)
     }
 }
 

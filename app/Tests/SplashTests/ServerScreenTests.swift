@@ -290,6 +290,52 @@ extension ServerScreenTests {
 }
 
 extension ServerScreenTests {
+    /// What a disclosure folds is uncovered as the row after it moves down, and covered as it moves
+    /// back up: in no frame is either drawn over the other, and the card makes no empty room for
+    /// what it folds.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) func aFoldIsUncoveredAsTheRowAfterItMoves() async throws {
+        let (state, folder) = AppState.forTests()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sample = FoldSample()
+        let window = await Snapshot.window(GroupedPage(column: 400) { FoldPage(sample: sample) }.environment(state),
+                                           size: CGSize(width: 500, height: 400), appearance: .darkAqua)
+        defer { window.orderOut(nil) }
+        pump(0.5)
+        /// The rows of pixels, down the window's middle, that show the folded rows' green and the
+        /// red of the row after them.
+        func drawn() async throws -> (green: [Int], red: [Int]) {
+            let picture = try #require(await Snapshot.picture(of: window))
+            var green: [Int] = [], red: [Int] = []
+            for y in 0..<picture.pixelsHigh {
+                guard let color = picture.colorAt(x: picture.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let (r, g) = (color.redComponent, color.greenComponent)
+                if g - r > 0.2 { green.append(y) }
+                if r - g > 0.2 { red.append(y) }
+            }
+            return (green, red)
+        }
+        for open in [true, false] {
+            withAnimation(Motion.settle) { sample.open = open }
+            for frame in 0..<6 {
+                pump(Motion.settleSeconds / 3)
+                let (green, red) = try await drawn()
+                if let bottom = green.max(), let top = red.min() {
+                    #expect(bottom < top, "frame \(frame) of \(open ? "opening" : "closing") drew one over the other")
+                }
+                // A third of the way open, some of what is folded already shows.
+                if open && frame == 0 { #expect(!green.isEmpty, "the card grew empty") }
+            }
+            pump(1)
+            let settled = try await drawn()
+            #expect(settled.green.isEmpty != open && !settled.red.isEmpty)
+            // Open, the folded rows stand apart, each padded and ruled off as a card's rows are.
+            if open {
+                let runs = zip(settled.green, settled.green.dropFirst()).count { $1 - $0 > 1 } + 1
+                #expect(runs == 3, "\(runs) runs of folded rows")
+            }
+        }
+    }
+
     /// A switch of models changes the card over the page at once: each frame drawn through a change
     /// shows the card of the state before it or of the state after it, never both over each other, as a
     /// cross-fade drew them. The check leaves the row picked before at once, never fading there,
@@ -1047,6 +1093,27 @@ struct ServerSwitchPictures {
             signal("warm")
             await until { state.server.phase == .ready }
             await frames("5-ready")
+        }
+    }
+}
+
+/// A card with a row a disclosure folds three rows above, in plain colors.
+@MainActor @Observable final class FoldSample {
+    var open = false
+}
+
+private struct FoldPage: View {
+    let sample: FoldSample
+
+    var body: some View {
+        GroupedSection {
+            Text("Title")
+            if sample.open {
+                Fold {
+                    ForEach(0..<3, id: \.self) { _ in Color(.sRGB, red: 0, green: 1, blue: 0).frame(height: 30) }
+                }
+            }
+            Color(.sRGB, red: 1, green: 0, blue: 0).frame(height: 30)
         }
     }
 }

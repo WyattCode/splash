@@ -21,10 +21,11 @@ struct LaunchOptions: View {
                 state.showsLaunchOptions = shows
                 if !shows { advanced = false }
             }), detail: open ? nil : Self.summary(state.options, for: family))
-                // On the title's line, so that it takes no height of its own.
-                .overlay(alignment: .trailing) { if open { restoreDefaults(family) } }
+                // On the title's line, so that it takes no height of its own. It goes at once as the
+                // card closes, and comes once the summary whose place it takes has gone.
+                .overlay(alignment: .trailing) { if open { restoreDefaults(family).transition(Motion.comingAndGoing) } }
             if open {
-                ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) }
+                Fold { ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) } }
             } else {
                 // Closed, the card still says what the options' rows would warn of.
                 ForEach(Self.warnings(state.options, for: family), id: \.self) { OptionWarning(text: $0) }
@@ -34,33 +35,37 @@ struct LaunchOptions: View {
                 LanesCostNote(cost: cost)
             }
             if open {
-                DisclosureRow(title: String(localized: "Advanced"), open: $advanced)
-                    .background(ViewAnchor { row.view = $0 })
-                    .onChange(of: advanced) { if advanced { row.scrollToTop() } else { row.stop() } }
-                if advanced {
-                    ForEach(LaunchOption.Section.allCases.dropFirst(), id: \.self) { section in
-                        let options = Self.options(section, for: family)
-                        if !options.isEmpty {
-                            // A band across the card, as a list groups its rows, so that each part
-                            // reads as one.
-                            Text(section.title)
-                                .font(.appSubheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, zoomed(10))
-                                .padding(.vertical, zoomed(6))
-                                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: zoomed(6)))
-                            ForEach(options) { option in
-                                if option.flag == "--sampling-default" {
-                                    SamplingRows(family: family)
-                                } else {
-                                    OptionRow(option: option, family: family)
+                Fold {
+                    DisclosureRow(title: String(localized: "Advanced"), open: $advanced)
+                        .background(ViewAnchor { row.view = $0 })
+                        .onChange(of: advanced) { if advanced { row.scrollToTop() } else { row.stop() } }
+                    if advanced {
+                        Fold {
+                            ForEach(LaunchOption.Section.allCases.dropFirst(), id: \.self) { section in
+                                let options = Self.options(section, for: family)
+                                if !options.isEmpty {
+                                    // A band across the card, as a list groups its rows, so that each part
+                                    // reads as one.
+                                    Text(section.title)
+                                        .font(.appSubheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, zoomed(10))
+                                        .padding(.vertical, zoomed(6))
+                                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: zoomed(6)))
+                                    ForEach(options) { option in
+                                        if option.flag == "--sampling-default" {
+                                            SamplingRows(family: family)
+                                        } else {
+                                            OptionRow(option: option, family: family)
+                                        }
+                                    }
+                                    // The server running says when the cache its options asked for is off:
+                                    // the options show what they ask for, whatever the server made of it.
+                                    if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
+                                        CacheOffNote(reason: off)
+                                    }
                                 }
-                            }
-                            // The server running says when the cache its options asked for is off:
-                            // the options show what they ask for, whatever the server made of it.
-                            if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
-                                CacheOffNote(reason: off)
                             }
                         }
                     }
@@ -240,7 +245,7 @@ private struct SamplingRows: View {
         ForEach(Sampling.main) { row($0) }
         DisclosureRow(title: String(localized: "More sampling"), open: $more)
         if more {
-            ForEach(Sampling.more) { row($0) }
+            Fold { ForEach(Sampling.more) { row($0) } }
         }
     }
 

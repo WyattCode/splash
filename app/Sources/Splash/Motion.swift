@@ -13,7 +13,8 @@ import SwiftUI
 ///   ready. The scroll to options opened goes with their unfolding, on `settle` (`ScrollTarget`).
 ///
 /// What appears fades in within `settle`, a section or a row of a page once what makes room for it
-/// has moved, and what goes from a page goes at once (`comingAndGoing`); what the composer holds
+/// has moved, and what goes from a page goes at once (`comingAndGoing`), but for what a disclosure
+/// folds, which is uncovered and covered as what follows moves (`unfolding`); what the composer holds
 /// comes and goes at once (`Composer`); a row's words change in place, and
 /// one check shows at a time. Nothing slides in but the drawer switch's pill, the sidebar and the drawer.
 /// While a reply streams, the page lets its text out over the frames that follow it
@@ -43,5 +44,35 @@ enum Motion {
     /// over the rows moving into its place and the download's row fading in there.
     static var comingAndGoing: AnyTransition {
         .asymmetric(insertion: .opacity.animation(settle?.delay(settleSeconds)), removal: .opacity.animation(nil))
+    }
+
+    /// How what a disclosure folds comes and goes (`Fold`): laid out whole, uncovered from its top
+    /// on `settle` as what follows moves down by as much, and covered as it moves up. Held back
+    /// until the card had grown (`comingAndGoing`), the card stood empty for a quarter of a second;
+    /// faded in or out where it was, it was drawn over the rows still moving.
+    static var unfolding: AnyTransition {
+        .modifier(active: Uncovered(part: 0), identity: Uncovered(part: 1)).animation(settle)
+    }
+}
+
+/// The top `part` of a view, the rest clipped.
+private struct Uncovered: ViewModifier, @preconcurrency Animatable {
+    var part: CGFloat
+
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.clipShape(Top(part: part))
+    }
+
+    private struct Top: Shape {
+        let part: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * part))
+        }
     }
 }
