@@ -16,6 +16,8 @@ struct LaunchOptions: View {
         let family = state.family(of: state.selection)
         // Open with Advanced, which is in it.
         let open = state.showsLaunchOptions || advanced
+        // What the model running pays in context for answering more requests at once than four.
+        let cost = state.server.phase == .ready ? state.server.lanesCost : nil
         GroupedSection {
             DisclosureRow(title: LaunchOption.Section.main.title, open: Binding(get: { open }, set: { shows in
                 state.showsLaunchOptions = shows
@@ -25,13 +27,15 @@ struct LaunchOptions: View {
                 // card closes, and comes once the summary whose place it takes has gone.
                 .overlay(alignment: .trailing) { if open { restoreDefaults(family).transition(Motion.comingAndGoing) } }
             if open {
-                Fold { ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) } }
+                // Uncovered on their own only over the note, which moves down under them; with nothing
+                // moving there, the card's foot uncovers them with what follows. Clipped on their own
+                // then, they left the card's foot a row ahead of what it showed.
+                Fold(pushes: cost != nil) { ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) } }
             } else {
                 // Closed, the card still says what the options' rows would warn of.
                 ForEach(Self.warnings(state.options, for: family), id: \.self) { OptionWarning(text: $0) }
             }
-            // What the model running pays in context for answering more requests at once than four.
-            if state.server.phase == .ready, let cost = state.server.lanesCost {
+            if let cost {
                 LanesCostNote(cost: cost)
             }
             if open {

@@ -90,7 +90,10 @@ private struct ServerSections: View {
         let downloadRow = state.installer.running && state.installer.model != ServerHero.model(of: state)
         Group {
             if state.server.phase == .ready {
+                // Uncovered and covered as what follows moves: held back until it had room, it left a
+                // quarter of the page empty as the model became ready.
                 ActivitySection(advanced: advanced)
+                    .transition(Motion.unfolding)
             }
             // A model its check for updates is giving its tower or draft says so in the download's row.
             let awaitingVision = state.awaitingVision.filter { $0.id != state.installer.model }
@@ -940,7 +943,7 @@ private struct ModelActions: View {
 }
 
 /// The suggested models this Mac can run and has not, a card each, two to a line.
-private struct Suggestions: View {
+struct Suggestions: View {
     @Environment(AppState.self) private var state
     let variants: [Catalog.Variant]
     /// The one recommended.
@@ -953,15 +956,55 @@ private struct Suggestions: View {
             VStack(alignment: .leading, spacing: Grouped.inset) {
                 SectionTitle(text: String(localized: "Available to Download"))
                     .padding(.horizontal, Grouped.inset)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: zoomed(16), alignment: .top), GridItem(.flexible(), alignment: .top)],
-                          spacing: zoomed(16)) {
+                Pairs(spacing: zoomed(16)) {
                     ForEach(variants, id: \.id) { variant in
                         SuggestedCard(variant: variant, recommended: variant == best,
                                       lead: first && !state.installer.running && !state.findingCachedModels && variant == best)
                             .transition(Motion.comingAndGoing)
                     }
                 }
+                // Cards take their new places at once, as one goes to download: sliding there, they
+                // crossed over each other. The grid still moves with the page.
+                .animation(nil, value: variants.map(\.id))
+                .geometryGroup()
             }
+        }
+    }
+}
+
+/// Views two to a line, in columns of one width, each as tall as the taller of its pair. All of
+/// them are laid out: a lazy grid lets go of those a change will leave out of sight as the change
+/// begins, as the options opening above the suggestions did, and they vanished from the page while
+/// it was still moving.
+private struct Pairs: Layout {
+    /// Between two views side by side, and between two lines.
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = heights(of: subviews, column: column(in: width))
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let column = column(in: bounds.width)
+        var y = bounds.minY
+        for (line, height) in heights(of: subviews, column: column).enumerated() {
+            for (side, view) in subviews.dropFirst(line * 2).prefix(2).enumerated() {
+                view.place(at: CGPoint(x: bounds.minX + CGFloat(side) * (column + spacing), y: y),
+                           proposal: ProposedViewSize(width: column, height: height))
+            }
+            y += height + spacing
+        }
+    }
+
+    private func column(in width: CGFloat) -> CGFloat {
+        max((width - spacing) / 2, 0)
+    }
+
+    private func heights(of subviews: Subviews, column: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: 2).map { first in
+            subviews.dropFirst(first).prefix(2).map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
         }
     }
 }

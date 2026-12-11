@@ -58,35 +58,40 @@ struct GroupedSection<Content: View, Header: View, Footer: View>: View {
     }
 
     var body: some View {
-        Group(subviews: content) { rows in
-            Group(subviews: header) { headers in
-                Group(subviews: footer) { footers in
-                    // Its parts come and go as its rows do (`Motion.comingAndGoing`): a card that
-                    // came with its first row, as a download's under the first run's welcome, faded
-                    // in with it over the rows still moving down to make room for it, and a footer
-                    // that went faded out over the rows moving up into its place.
-                    if !rows.isEmpty || !headers.isEmpty || !footers.isEmpty {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if !headers.isEmpty {
-                                VStack(alignment: .leading, spacing: 0) { ForEach(headers) { $0 } }
-                                    .padding(.horizontal, Grouped.inset)
-                                    .padding(.bottom, Grouped.inset)
-                                    .transition(Motion.comingAndGoing)
+        // A view of its own, so that a transition the page gives the section stays the section's: given
+        // to the rows' groups, it reached each row, over the row's own, and the requests a disclosure
+        // opens faded in a quarter of a second after their card had grown.
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: content) { rows in
+                Group(subviews: header) { headers in
+                    Group(subviews: footer) { footers in
+                        // Its parts come and go as its rows do (`Motion.comingAndGoing`): a card that
+                        // came with its first row, as a download's under the first run's welcome, faded
+                        // in with it over the rows still moving down to make room for it, and a footer
+                        // that went faded out over the rows moving up into its place.
+                        if !rows.isEmpty || !headers.isEmpty || !footers.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                if !headers.isEmpty {
+                                    VStack(alignment: .leading, spacing: 0) { ForEach(headers) { $0 } }
+                                        .padding(.horizontal, Grouped.inset)
+                                        .padding(.bottom, Grouped.inset)
+                                        .transition(Motion.comingAndGoing)
+                                }
+                                if !rows.isEmpty {
+                                    card(rows)
+                                        .transition(Motion.comingAndGoing)
+                                }
+                                if !footers.isEmpty {
+                                    VStack(alignment: .leading, spacing: 0) { ForEach(footers) { $0 } }
+                                        .font(.appSubheadline)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, Grouped.inset)
+                                        .padding(.vertical, Grouped.inset)
+                                        .transition(Motion.comingAndGoing)
+                                }
                             }
-                            if !rows.isEmpty {
-                                card(rows)
-                                    .transition(Motion.comingAndGoing)
-                            }
-                            if !footers.isEmpty {
-                                VStack(alignment: .leading, spacing: 0) { ForEach(footers) { $0 } }
-                                    .font(.appSubheadline)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, Grouped.inset)
-                                    .padding(.vertical, Grouped.inset)
-                                    .transition(Motion.comingAndGoing)
-                            }
+                            .transition(Motion.comingAndGoing)
                         }
-                        .transition(Motion.comingAndGoing)
                     }
                 }
             }
@@ -124,13 +129,16 @@ struct GroupedSection<Content: View, Header: View, Footer: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
-    .transition(fold ? Motion.unfolding : Motion.comingAndGoing)
+    .transition(fold ? (row.containerValues.pushes ? Motion.unfolding : Motion.revealed) : Motion.comingAndGoing)
 }
 
 /// The rows of a card that a disclosure folds and unfolds, as one block, never the card's first:
 /// uncovered from the top as what follows moves down, and covered as it moves up (`Motion.unfolding`),
 /// so that neither is drawn over the other. Within it, rows come and go as a card's do.
 struct Fold<Content: View>: View {
+    /// Whether what stays in the card moves down under these rows as they unfold: they are then
+    /// uncovered on their own (`Motion.unfolding`), else with the card's foot (`Motion.revealed`).
+    var pushes = true
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -141,6 +149,7 @@ struct Fold<Content: View>: View {
             }
         }
         .containerValue(\.fold, true)
+        .containerValue(\.pushes, pushes)
     }
 }
 
@@ -159,6 +168,8 @@ extension GroupedSection where Header == EmptyView, Footer == EmptyView {
 extension ContainerValues {
     /// Whether a row of a card is a `Fold`.
     @Entry var fold = false
+    /// `Fold.pushes`.
+    @Entry var pushes = true
 }
 
 /// A labeled control as a grouped form lays one out: the label at the row's start, the control at its

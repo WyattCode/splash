@@ -290,19 +290,79 @@ extension ServerScreenTests {
 }
 
 extension ServerScreenTests {
-    /// What a disclosure folds is uncovered as the row after it moves down, and covered as it moves
-    /// back up: in no frame is either drawn over the other, and the card makes no empty room for
-    /// what it folds.
-    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) func aFoldIsUncoveredAsTheRowAfterItMoves() async throws {
+    /// The suggested models' cards stay as the options open over them and push them out of sight:
+    /// a lazy grid let them all go as the change began, leaving the page under the options empty.
+    @Test func theSuggestionsStayAsTheOptionsOpenOverThem() async throws {
+        let fake = try FakeRuntime("splash-options-over-suggestions", launcher: "stepped_server")
+        defer { try? FileManager.default.removeItem(at: fake.root) }
+        let state = try await Self.launchedWithModels(fake, families: Self.realisticFamilies)
+        defer { state.quit() }
+        state.showsLaunchOptions = false
+        let window = await Snapshot.window(MainView().environment(state), size: ServerPictures.size, appearance: .darkAqua)
+        defer { window.orderOut(nil) }
+        let scroll = try #require(window.contentView?.pageScroll)
+        let document = try #require(scroll.documentView)
+        pump(0.5)
+        document.scroll(NSPoint(x: 0, y: document.bounds.height - scroll.contentView.bounds.height))
+        pump(0.5)
+        // Whether anything is drawn in the lowest of the page, short of its scroller.
+        func occupied() async throws -> Bool {
+            let picture = try #require(await Snapshot.picture(of: window))
+            let width = picture.bitsPerPixel / 8
+            // A row of one color holds nothing: it is its first pixel over and over.
+            return Self.page(picture, of: window, right: window.frame.width - 40).suffix(80).contains { row in
+                row.dropFirst(width) != row.dropLast(width)
+            }
+        }
+        #expect(try await occupied())
+        withAnimation(Motion.settle) { state.showsLaunchOptions = true }
+        for frame in 0..<6 {
+            pump(0.01)
+            #expect(try await occupied(), "frame \(frame) of opening left the page under the options empty")
+        }
+    }
+
+    /// A suggestion that goes to download leaves the others in their new places at once: sliding
+    /// there, from one column to the other, they crossed over each other.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) func theSuggestionsLeftNeverCross() async throws {
+        let (state, folder) = AppState.forTests()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sample = SuggestionsSample()
+        sample.variants = Array(Catalog(contentsOf: Showcase.runtime.suggestedModels).suggestions(memory: .max).prefix(5))
+        #expect(sample.variants.count == 5)
+        let window = await Snapshot.window(GroupedPage(column: 600) { SuggestionsPage(sample: sample) }.environment(state),
+                                           size: CGSize(width: 700, height: 400), appearance: .darkAqua)
+        defer { window.orderOut(nil) }
+        pump(0.5)
+        let before = try #require(await Snapshot.picture(of: window)?.tiffRepresentation)
+        withAnimation(Motion.settle) { _ = sample.variants.removeFirst() }
+        var drawn: [Data] = []
+        for _ in 0..<4 {
+            pump(Motion.settleSeconds / 4)
+            drawn.append(try #require(await Snapshot.picture(of: window)?.tiffRepresentation))
+        }
+        pump(1)
+        let after = try #require(await Snapshot.picture(of: window)?.tiffRepresentation)
+        #expect(before != after)
+        let between = drawn.count { $0 != after }
+        #expect(between == 0, "\(between) of \(drawn.count) frames drew the cards on their way")
+    }
+
+    /// What a disclosure folds is uncovered as what is under it moves down, the row after it or the
+    /// card's own foot, and covered as that moves back up: in no frame is either drawn over the
+    /// other, and the card is never empty where its rows belong. The page gives its sections a
+    /// transition, which the rows must not take in place of their own.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), arguments: [true, false])
+    func aFoldIsUncoveredAsWhatIsUnderItMoves(rowAfter: Bool) async throws {
         let (state, folder) = AppState.forTests()
         defer { try? FileManager.default.removeItem(at: folder) }
         let sample = FoldSample()
-        let window = await Snapshot.window(GroupedPage(column: 400) { FoldPage(sample: sample) }.environment(state),
+        let window = await Snapshot.window(GroupedPage(column: 400) { FoldPage(sample: sample, rowAfter: rowAfter) }.environment(state),
                                            size: CGSize(width: 500, height: 400), appearance: .darkAqua)
         defer { window.orderOut(nil) }
         pump(0.5)
         /// The rows of pixels, down the window's middle, that show the folded rows' green and the
-        /// red of the row after them.
+        /// red under them.
         func drawn() async throws -> (green: [Int], red: [Int]) {
             let picture = try #require(await Snapshot.picture(of: window))
             var green: [Int] = [], red: [Int] = []
@@ -322,8 +382,8 @@ extension ServerScreenTests {
                 if let bottom = green.max(), let top = red.min() {
                     #expect(bottom < top, "frame \(frame) of \(open ? "opening" : "closing") drew one over the other")
                 }
-                // A third of the way open, some of what is folded already shows.
-                if open && frame == 0 { #expect(!green.isEmpty, "the card grew empty") }
+                // A third of the way, some of what is folded shows: already, or still.
+                if frame == 0 { #expect(!green.isEmpty, "the card \(open ? "grew" : "was left") empty") }
             }
             pump(1)
             let settled = try await drawn()
@@ -1104,16 +1164,40 @@ struct ServerSwitchPictures {
 
 private struct FoldPage: View {
     let sample: FoldSample
+    /// Whether the red row is in the card, after what folds, or under the card.
+    let rowAfter: Bool
 
     var body: some View {
-        GroupedSection {
-            Text("Title")
-            if sample.open {
-                Fold {
-                    ForEach(0..<3, id: \.self) { _ in Color(.sRGB, red: 0, green: 1, blue: 0).frame(height: 30) }
+        // As the server's page has its sections, with a transition of its own on them.
+        Group {
+            GroupedSection {
+                Text("Title")
+                if sample.open {
+                    Fold(pushes: rowAfter) {
+                        ForEach(0..<3, id: \.self) { _ in Color(.sRGB, red: 0, green: 1, blue: 0).frame(height: 30) }
+                    }
                 }
+                if rowAfter { red }
             }
-            Color(.sRGB, red: 1, green: 0, blue: 0).frame(height: 30)
+            if !rowAfter { red }
         }
+        .transition(Motion.comingAndGoing)
+    }
+
+    private var red: some View {
+        Color(.sRGB, red: 1, green: 0, blue: 0).frame(height: 30)
+    }
+}
+
+/// The suggested models' cards, for a test to take one away from.
+@MainActor @Observable private final class SuggestionsSample {
+    var variants: [Catalog.Variant] = []
+}
+
+private struct SuggestionsPage: View {
+    let sample: SuggestionsSample
+
+    var body: some View {
+        Suggestions(variants: sample.variants, best: nil, first: false)
     }
 }

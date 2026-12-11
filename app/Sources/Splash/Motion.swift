@@ -14,9 +14,10 @@ import SwiftUI
 ///
 /// What appears fades in within `settle`, a section or a row of a page once what makes room for it
 /// has moved, and what goes from a page goes at once (`comingAndGoing`), but for what a disclosure
-/// folds, which is uncovered and covered as what follows moves (`unfolding`); what the composer holds
-/// comes and goes at once (`Composer`); a row's words change in place, and
-/// one check shows at a time. Nothing slides in but the drawer switch's pill, the sidebar and the drawer.
+/// folds and the running model's figures, which are uncovered and covered as what follows moves
+/// (`unfolding`); what the composer holds comes and goes at once (`Composer`); a row's words change in
+/// place, and one check shows at a time. Nothing slides in but the drawer switch's pill, the sidebar
+/// and the drawer.
 /// While a reply streams, the page lets its text out over the frames that follow it
 /// and eases toward the bottom after it, so that its lines slide in (page.js, `paced` and
 /// `follower`); nothing else loops then, as drawing shares the GPU with the model: the reply's
@@ -46,12 +47,19 @@ enum Motion {
         .asymmetric(insertion: .opacity.animation(settle?.delay(settleSeconds)), removal: .opacity.animation(nil))
     }
 
-    /// How what a disclosure folds comes and goes (`Fold`): laid out whole, uncovered from its top
-    /// on `settle` as what follows moves down by as much, and covered as it moves up. Held back
-    /// until the card had grown (`comingAndGoing`), the card stood empty for a quarter of a second;
-    /// faded in or out where it was, it was drawn over the rows still moving.
+    /// How what a disclosure folds (`Fold`) and the running model's figures come and go: laid out
+    /// whole, uncovered from its top on `settle` as what follows moves down by as much, and covered as
+    /// it moves up. Held back until the card had grown (`comingAndGoing`), the card stood empty for a
+    /// quarter of a second; faded in or out where it was, it was drawn over the rows still moving.
     static var unfolding: AnyTransition {
         .modifier(active: Uncovered(part: 0), identity: Uncovered(part: 1)).animation(settle)
+    }
+
+    /// How what a disclosure folds comes and goes with nothing under it moving but the card's foot,
+    /// which uncovers and covers it: there whole at once, and gone once the foot has covered it.
+    static var revealed: AnyTransition {
+        .asymmetric(insertion: .identity,
+                    removal: .opacity.animation(reduced ? nil : .linear(duration: 0.01).delay(settleSeconds)))
     }
 }
 
