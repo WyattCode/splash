@@ -1,0 +1,63 @@
+# 交接：Splash Windows / CUDA 版
+
+更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到 RTX 5090 的 Windows 主机。
+
+## 已经定下的事
+
+1. **Windows 版要在本地跑模型，目标显卡是 NVIDIA，首要支持 RTX 5090。** 不做"Windows 客户端连 Mac 上的引擎"，也不换成 llama.cpp 这类现成后端。也就是要给引擎加一个 CUDA 后端。
+2. **Windows 的界面用 Electron。** 终端抽屉用 xterm.js + node-pty（ConPTY）。聊天记录区复用现有的网页（`app/Sources/Splash/Transcript/`、`server/chat.html`）。Mac 端继续用 SwiftUI。界面放在验证通过之后再做。
+3. **不直接全面移植，先做一次限期验证（7–9 周，最多 10 周）。** 计划见 [cuda-spike-plan.md](cuda-spike-plan.md)，里面有成败标准、范围、P0–P5 各阶段和风险。
+4. **开发环境用 5090 主机上的 WSL2（Ubuntu 24.04）。** 原生 Windows 编译放到验证之后。
+
+## 结论依据（代码里查到的）
+
+- **整体分层**：runtime 约 12 万行 C++/ObjC++。`server/` 和 `install/` 是 Python，只通过通信协议和引擎打交道，`CONTRIBUTING.md` 规定了这套分层，`make architecture-check` 负责检查。
+- **接缝在哪**：ops 把 `ComputeDispatch`（kernel 名、缓冲区绑定、网格大小、常量）加进 `metal::CommandGraph`，再交给 `MetalBackend::submitCommandAsync` 执行，一次只允许一个命令在执行（`runtime/metal/MetalBackend.hpp`）。Objective-C 只出现在 8 个 `.mm` 文件里。
+- **kernel 规模**：`runtime/metal/kernels/` 共约 1.9 万行、166 个 kernel。用到 simd 归约的有 28 个文件，可以对应到 CUDA 的 warp 归约；用 simdgroup 矩阵乘的只有 2 个文件。
+- **难点：代码默认 CPU 和 GPU 共用一块内存。**
+  - `model/` 和 `ops/` 里有 63 处直接调用 `contents()`，让 CPU 读写共享缓冲区。
+  - `MemoryGovernor` 和 `WeightSource` 用的是 Mach 内存接口。
+  - ANE 相关代码分散在 `engine/` 的启动流程里。
+- **能直接复用的**：
+  - `dev/native.mk` 里的 `BACKEND_CONTROL_SOURCES` 加上 `Protocol`、`NativeRuntime` 不依赖 Metal，由 `test-engine-cpu` 测试。
+  - `dev/tests/engine/*Reference*.hpp` 是一批 CPU 参考实现，可以用来逐个核对 CUDA kernel 的结果。
+- **最大的风险在上游**：`incoai/splash` 1704 个提交里有 1601 个出自同一位作者，最近一个月 `runtime/` 有 55 个提交，`CONTRIBUTING.md` 默认只支持 Mac。CUDA 后端如果只放在 fork 里，会和上游越分越远。
+- **第一个目标模型**：`unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`，draft 是 `incoai/Qwen3.8-27B-DFlash2`（BF16 safetensors，见 `install/families.py`）。模型结构是稠密 FFN，64 层里 48 层是 GDN，16 层是全注意力（`runtime/model/Qwen3_8.hpp`）。
+
+## 仓库状态（旧机器）
+
+- **remote**：`origin` 指向 `incoai/splash`（上游），`fork` 指向 `WyattCode/splash`。
+- **当前分支**：`ui/library-layout`，和 `fork/ui/library-layout` 同步，没有未推送的提交。
+- **本文件和 `cuda-spike-plan.md`**：已提交到 fork 的 `cuda-spike` 分支（以上游 `main` 的 `90755113` 为起点，只多了这两个文件）。`design-proposals/` 里其他的 UI 方案仍然只在旧机器上。
+- `dev/tools/install.sh`、`install/completions/models`、`splash` 显示为已修改，但只是 Windows 检出把可执行位从 755 改成了 644，内容没变。不用带走，也不要提交。
+
+## 新机器上的步骤
+
+1. 装好 NVIDIA 驱动（≥ 570）和 WSL2 Ubuntu 24.04；在 WSL 里运行 `nvidia-smi`，确认能看到 5090。
+2. WSL 里安装：CUDA Toolkit ≥ 12.8、clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git。Windows 端装 Nsight Systems 和 Nsight Compute。
+3. **在 WSL 的 ext4 文件系统里 clone**（例如 `~/src/splash`），不要放在 `/mnt/c`。这样不会遇到 CRLF 和可执行位的问题，读文件也快。旧机器用的是 `core.autocrlf=true`，WSL 里保持 Linux 的默认设置即可。
+   ```sh
+   git clone https://github.com/WyattCode/splash.git ~/src/splash
+   cd ~/src/splash
+   git remote add upstream https://github.com/incoai/splash.git
+   git fetch upstream
+   git switch cuda-spike          # fork 上的分支，里面有这两份文档
+   git rebase upstream/main       # 跟上上游最新的 main
+   ```
+   注意：新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
+4. 按计划开始 **P0**：
+   - 编译 llama.cpp（打开 CUDA），下载目标 GGUF；
+   - 测基线速度：上下文 4k / 16k / 64k；
+   - 读 GGUF 的文件头，列出用到的量化类型；
+   - 准备参考 logits；
+   - 在上游开 issue，询问对后端抽象层和 CUDA 后端的态度。
+
+## 还没定的事
+
+- **有没有 Mac 能用。** 有的话，在 Mac 上跑 `make teacher-logits` 生成 Splash 自己的参考 logits，同时用它确认后端接口改完后 Mac 版还能编译。没有的话就拿 llama.cpp 做参考，并依靠 fork 的 CI 检查 Mac 构建。
+- **速度门槛**：暂定比 llama.cpp 不开推测解码快 1.5 倍，P0 拿到基线后再定，进入 P3 之前必须定死。
+- **上游 issue**：还没开，草稿也没写。
+
+## 给新机器上的 Claude 会话
+
+旧机器上的 Claude 记忆不会跟着过去。开新会话时把本文件给它读，并说明"继续 CUDA 验证，从 P0 开始"。计划细节都在 `cuda-spike-plan.md` 里。

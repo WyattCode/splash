@@ -1,0 +1,144 @@
+# Splash CUDA 移植：验证阶段计划
+
+目标：用一段限定时间的验证回答一个问题：**Splash 的引擎（DFlash2 加上它的调度和缓存）搬到 RTX 5090 上，能不能明显快过现成方案，并且值得长期维护？**
+验证只做到能拿出数据为止，不追求能发布。
+
+## 1. 成败标准（开工前定死）
+
+| 维度 | 通过 | 怎么量 |
+|---|---|---|
+| 正确性 | 固定的 20 条提示词，贪心解码 256 个 token：前 64 个 token 与参考实现完全一致；逐位置 top-1 一致率 ≥ 99%；KL 散度均值 ≤ 0.01 | 和参考 logits 对比（见 P0） |
+| 速度 | 单路解码（batch 1，上下文 4k）开 DFlash2 后，比 llama.cpp 不开推测解码快 **≥ 1.5×**，并且不慢于 llama.cpp 自带的推测解码 | 同一台 5090、同一个 GGUF、同一组提示词 |
+| draft 接受率 | 同一组提示词上，和 Mac 版的平均接受长度相差在 10% 以内 | 引擎自己的指标，Mac 版数据由上游或 Mac 机器提供 |
+| 维护成本 | 每周 rebase 一次上游，单次冲突处理 ≤ 半天 | 验证期间实际记录 |
+| 上游态度 | issue 有明确答复（愿意接受、不接受，或接受某种形式） | 见 P0 |
+
+速度这一项不通过，就不往下做。上游明确不接受，就把后续当成独立的分支产品来重新估算成本。
+1.5× 是我拍的初值，P0 拿到基线数据后可以再调，但必须在进入 P3 之前定死。
+
+## 2. 范围
+
+**只做：**
+- 目标模型 `unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`（约 17 GB，加上 KV cache 能整个放进 32 GB 显存），以及它的 draft `incoai/Qwen3.8-27B-DFlash2`（BF16 safetensors）。
+- 只做文本，单路、贪心解码优先；采样放在最后。
+- 开发环境用 5090 主机上的 **WSL2 + Ubuntu 24.04**。
+
+**不做：** MoE（专家放在内存里、走 PCIe 往显存搬）、MLX/NVFP4、视觉、ANE、SSD 上的 KV 分层和持久化前缀缓存、多路批处理、原生 Windows 编译、App 界面。这些等通过验证后再估算。
+
+选这个模型的理由：它是稠密 FFN，不用碰专家流式加载。它是 Qwen3.8 家族第一个模型，`QwenHybridLayout` 同时覆盖 GDN 线性注意力（64 层里 48 层）和全注意力（每 4 层一层，GQA 24/4，头维度 256），kernel 种类有代表性。
+
+## 3. 环境
+
+- Windows 11，装 NVIDIA 驱动（≥ 570，支持 Blackwell）。
+- WSL2 Ubuntu 24.04：CUDA Toolkit ≥ 12.8（`sm_120`）、clang 18 或 g++ 13（C++20）、CMake ≥ 3.28、Ninja、Python 3.12。
+- Nsight Systems 和 Nsight Compute（Windows 端装 GUI，WSL 里采集数据）。
+- 模型放在 WSL 自己的 ext4 文件系统里，不要放 `/mnt/c`，否则读取会很慢。
+- 分支：在 fork 上开 `cuda-spike`，每周 rebase 一次 `origin/main`，记录每次花了多久、冲突落在哪些文件。
+
+## 4. 阶段
+
+### P0 基线与参考（3–5 天）
+
+1. 编译 llama.cpp（打开 CUDA）。用 `llama-bench` 和 `llama-cli` 测目标 GGUF 的单路解码速度：上下文 4k / 16k / 64k，提示词选一组编程类、一组对话类。
+2. 如果能找到词表相同的小模型，也测一下 llama.cpp 的推测解码，作为第二条基线。
+3. 生成参考 logits。
+   - 优先用 Mac 跑 `make teacher-logits`，输出 Splash 自己的参考结果。它和 CUDA 版是同一套算法，对比最直接。
+   - 没有 Mac 的话，就从 llama.cpp 导出同一组提示词逐位置的 logits（top-k 即可）。
+4. 读 GGUF 的文件头，列出 UD-Q4_K_M 实际用到哪些量化类型（预计以 Q4_K、Q5_K、Q6_K、Q8_0 为主），P3 只移植这些。
+5. 在上游开 issue，询问对方对后端抽象层和 CUDA 后端的态度。
+
+**完成标志：** 基线数字、参考 logits、量化类型清单、issue 链接都拿到。到这里定死速度门槛。
+
+### P1 控制面在 Linux 上编译通过（约 1 周）
+
+引擎的控制面本身不依赖 Metal：`dev/native.mk` 里的 `BACKEND_CONTROL_SOURCES`（Scheduler、Cache、KvPool、Engine、PassCommand 等）加上 `Protocol`、`NativeRuntime`，它们现在就由 `test-engine-cpu` 在不带 GPU 的环境下测试。
+
+1. 另写一份 CMake，只用于验证阶段，不改原来的 Makefile。`native.mk` 依赖 `shasum`、`xcrun`、`metal`，在 Linux 上跑不了。
+2. 替换平台相关的代码：
+   - `AwakeClock`：Linux 上改用 `CLOCK_MONOTONIC`，它不计入睡眠时间。
+   - `MemoryGovernor`、`WeightSource`：Mach 内存接口换成 `/proc/meminfo` 和 `mmap`/`madvise`。
+   - `ThermalState.mm`：先放一个空实现。
+   - `FdTransport`：Linux 同样支持 `SCM_RIGHTS`，应该可以直接用。
+3. 让 `test-engine-cpu` 里的那批测试，以及 ASan/TSan 版本，在 Linux 上全部通过。
+
+**完成标志：** 控制面的 CPU 测试在 WSL 里全绿。这一步本身也是 Linux 版和 Windows 版都绕不开的工作。
+
+### P2 抽出后端接口（1–2 周）
+
+接缝已经存在：ops 都是往 `metal::CommandGraph` 里添加 `ComputeDispatch`（kernel 名、缓冲区绑定、网格大小、常量），再通过 `MetalBackend::submitCommandAsync` 提交，一次只允许一个命令在执行。
+
+1. 把 `MetalBackend`、`MetalBuffer`、`SharedEvent`、`CommandGraph` 抽成与具体 GPU 无关的 `gpu::` 接口。Metal 实现保持不动。Mac 构建必须能照常编译，靠 fork 的 CI 跑 `check-native-build`。
+2. CUDA 实现的对应关系：
+   - 一条 CUDA stream 对应原来的命令队列。
+   - `SharedEvent` 用 `cudaEvent` 实现。
+   - 原来在 GPU 命令之间插入的 CPU 步骤（host step），用 `cudaLaunchHostFunc` 实现。
+   - kernel 名到 CUDA 启动函数之间建一张注册表。kernel 用 nvcc 离线编译到 `sm_120`。Metal 的 function constant 改成模板参数。
+   - 看门狗和超时逻辑先保留同样的接口，实现可以简化。
+3. **审计 `contents()` 的使用。** `model/` 和 `ops/` 里共有 63 处直接让 CPU 读写共享缓冲区，逐处分成三类：
+   - (a) 初始化时上传的权重和参数：改成经过暂存区拷贝。
+   - (b) 每一步都要传的小块控制数据（token id、位置、地址表）：放在锁页内存里，在命令开始前异步拷贝过去。
+   - (c) 从 GPU 读回的结果（logits、采样出的 token）：用锁页内存读回。
+
+   不要依赖 `cudaMallocManaged`。Windows 上的托管内存不支持 CPU 和 GPU 同时访问，到时候还要再改一遍。
+4. 地址表（`BufferReach::Addressed`、`setTableReach`）直接改成写 CUDA 设备指针。
+
+**完成标志：** 能用 CUDA 后端跑通一个最简单的 kernel（比如 RowCopy），并接上现有的 `CommandGraph`。Mac 构建仍然能编译。
+
+### P3 移植 Qwen3.8 解码路径用到的 kernel（3–4 周，是整个验证的主体）
+
+按依赖顺序移植。每移植一个，就用 `dev/tests/engine` 里现成的 CPU 参考实现做对比，这些参考实现都可以直接复用：`GgufFormatReference`、`NormReference`、`LinearNumerics`、`StateCodecReference`、`Q8PageFormatReference` 等。
+
+| 顺序 | ops | 说明 |
+|---|---|---|
+| 1 | Embedding、Normalization、RoPE、RowCopy | 热身，用来定下翻译的写法 |
+| 2 | Linear GGUF（只做 P0 列出的量化类型） | 决定解码速度的关键。单路解码时是 GEMV，必须自己写 kernel，不能走 cuBLAS |
+| 3 | ShortConvolution、GDN | 48 层线性注意力，`gdn.metal` 约 800 行 |
+| 4 | PagedAttention / DenseAttention、KvSlotFormat | 16 层全注意力，GQA，KV 用 Q8 分页存储 |
+| 5 | LogitFinish、Sampling（先只做贪心） | `sampling.metal` 有 2100 行，第一版只移植贪心解码 |
+| 6 | DFlashDraft、DraftAttention、DraftSelector，以及 safetensors 加载 | draft 是 BF16 safetensors。`SafetensorsCheckpoint.mm` 用 Objective-C 写的，要先改成 C++ |
+
+翻译约定：
+- Metal 的 simdgroup 和 CUDA 的 warp 都是 32 线程，`simd_sum`/`simd_shuffle` 改写成 `__shfl_xor_sync` 归约。
+- `threadgroup` 内存改成 `__shared__`。
+- `bfloat` 改成 `__nv_bfloat16`。
+
+第一版只要求结果正确，不做性能调优。
+
+做完第 5 步做一次阶段检查：目标模型单独解码（不开 draft），结果要通过正确性标准。做完第 6 步，开着 draft 再检查一次。
+
+prefill（处理长提示词）这一阶段先用简单写法：权重反量化后交给 cuBLAS 做 GEMM，只要求结果正确，速度留到 P4 再看。
+
+### P4 端到端测量（约 1 周）
+
+1. 驱动程序：把 `dev/benchmarks/decode_profile.mm` 改写成 `.cpp`，或者写一个最小的驱动，直接走现有的通信协议（参考 `ProtocolPeer`）。
+2. 用 Nsight Systems 看时间线，重点看两件事：GPU 是否在 host step 之间空转；GEMV 带宽利用率离 5090 约 1.8 TB/s 的上限还有多远。只做一两轮最明显的优化，比如用 CUDA Graph 降低每个命令的启动开销。
+3. 测量项：
+   - 单路解码 tok/s，上下文 4k / 16k / 64k，开和不开 draft 各测一次；
+   - draft 平均接受长度；
+   - prefill 速度；
+   - 显存峰值。
+4. 可选：让 Python 服务端（`server/`）在 Linux 上通过这个后端跑起来，用 OpenAI 接口做一次冒烟测试，再和 `llama-server` 比一下真实编程 agent 场景的端到端延迟。
+
+### P5 决策（1–2 天）
+
+写一份结论文档，内容包括：成败标准逐项的结果、rebase 成本记录、上游的答复、后续全面移植的工作量估算（MoE 在内存与显存之间的分层、其他模型家族、原生 Windows 编译、App）。三个结论选一个：继续 / 当独立分支产品做 / 停止。
+
+## 5. 时间盒
+
+P0–P4 合计约 **7–9 周**（一个熟悉 CUDA 的人全职做）。超过 10 周就强制进入 P5，用手上已有的数据做决定。
+
+## 6. 主要风险与应对
+
+| 风险 | 应对 |
+|---|---|
+| 上游变动快（近一个月 `runtime/` 有 55 个提交） | 每周 rebase 并记录成本，这本身就是 P5 的决策依据 |
+| GEMV 量化 kernel 调不到带宽上限，速度门槛过不去 | 参考 llama.cpp 的 CUDA mmvq 实现；P3 第 2 步完成后先单独测一次这个 kernel 的带宽利用率，太差就提前停 |
+| 没有 Mac 版的参考结果，只能和 llama.cpp 比 | 两者数值路径不同，按位一致做不到，所以正确性标准用 top-1 一致率和 KL 散度，不要求逐位相同 |
+| host step 在独立显卡上同步开销大 | P4 用 Nsight 量化这个开销；必要时把这类 CPU 步骤挪到 GPU 上做，或者改用 CUDA Graph |
+| WSL2 和原生 Windows 性能有差别 | 验证阶段只比相对值，测基线也在 WSL 里测。原生 Windows 放到验证之后 |
+
+## 7. 交付物
+
+- `cuda-spike` 分支：CMake 构建、`gpu::` 接口、CUDA 后端、移植好的 kernel 及其测试。
+- P0 的基线数据和参考 logits，以及生成它们的脚本。
+- P5 的结论文档。
