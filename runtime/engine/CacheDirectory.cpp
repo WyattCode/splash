@@ -15,6 +15,10 @@
 #include <thread>
 #include <utility>
 
+#ifndef __APPLE__
+#define st_mtimespec st_mtim // POSIX's name of Darwin's field.
+#endif
+
 namespace splash::engine {
 namespace {
 

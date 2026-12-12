@@ -1,6 +1,10 @@
 #pragma once
 
+#ifdef __x86_64__
+#include <nmmintrin.h>
+#else
 #include <arm_acle.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -20,10 +24,18 @@ namespace splash::model {
   for (; size >= sizeof(uint64_t); data += sizeof(uint64_t), size -= sizeof(uint64_t)) {
     uint64_t word;
     std::memcpy(&word, data, sizeof(word));
+#ifdef __x86_64__
+    state = static_cast<uint32_t>(_mm_crc32_u64(state, word));
+#else
     state = __crc32cd(state, word);
+#endif
   }
   for (; size; ++data, --size)
+#ifdef __x86_64__
+    state = _mm_crc32_u8(state, static_cast<uint8_t>(*data));
+#else
     state = __crc32cb(state, static_cast<uint8_t>(*data));
+#endif
   return ~state;
 }
 

@@ -22,8 +22,16 @@ struct AwakeClock final {
   static constexpr bool is_steady = true;
 
   [[nodiscard]] static time_point now() noexcept {
+#ifdef __APPLE__
     return time_point(
         duration(static_cast<rep>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))));
+#else
+    // Linux's CLOCK_MONOTONIC stops while the machine is suspended.
+    timespec at{};
+    clock_gettime(CLOCK_MONOTONIC, &at);
+    return time_point(std::chrono::seconds(at.tv_sec) +
+                      std::chrono::nanoseconds(at.tv_nsec));
+#endif
   }
 };
 

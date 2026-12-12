@@ -162,6 +162,7 @@ laneOutcomeWire(LaneOutcome outcome) noexcept {
   case LaneOutcome::KvDiskQuota:
     return {"kv_disk_quota", false};
   }
+  __builtin_unreachable(); // GCC does not take the switch as covering.
 }
 
 // What a request that cannot fit even alone (CapacityExhausted, KvDiskQuota)

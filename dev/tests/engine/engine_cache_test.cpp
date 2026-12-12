@@ -7858,11 +7858,11 @@ void testAClaimOfManyPagesCountsOnceForItsUnit() {
       cache.checkInvariants();
     }
   };
-  constexpr uint32_t kClaim = 1280;
+  static constexpr uint32_t kClaim = 1280;
   // A claim as the engine makes it, through a ledger whose sources are the counted cache and, when given, a source
   // of pages before or after it.
   const auto claim = [](Shape &shape, CountingSource &counted, PageSource *pages, bool pagesFirst,
-                         const engine::Need &need = {.pages = kClaim}) {
+                         std::optional<engine::Need> need = std::nullopt) {
     engine::MemoryLedger ledger;
     if (pages && pagesFirst)
       ledger.addSource(*pages);
@@ -7872,7 +7872,8 @@ void testAClaimOfManyPagesCountsOnceForItsUnit() {
     ledger.setReturning([&shape] { return shape.cache.returning(); },
                         [&shape](std::span<const uint64_t> ids) { return shape.cache.returningFor(ids); });
     const engine::ClaimId id = ledger.open(test::kInServiceGrowth);
-    const FreeResult freed = ledger.free(id, need, 0, engine::MemoryPressure::Normal);
+    const FreeResult freed =
+        ledger.free(id, need.value_or(engine::Need{.pages = kClaim}), 0, engine::MemoryPressure::Normal);
     ledger.close(id);
     return freed;
   };
@@ -7955,7 +7956,8 @@ void testAClaimOfManyPagesCountsOnceForItsUnit() {
       const uint64_t from = shape.cache.reachVisits();
       // Its bytes more than the cache holds: its pages meet it.
       const auto started = std::chrono::steady_clock::now();
-      const FreeResult freed = claim(shape, counted, nullptr, false, {.bytes = uint64_t{1} << 40, .pages = kClaim});
+      const FreeResult freed = claim(shape, counted, nullptr, false,
+                                     engine::Need{.bytes = uint64_t{1} << 40, .pages = kClaim});
       const double ms =
           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
       const uint64_t visits = shape.cache.reachVisits() - from;

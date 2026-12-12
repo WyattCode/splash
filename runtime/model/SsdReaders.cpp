@@ -1,6 +1,8 @@
 #include "model/SsdReaders.hpp"
 
+#ifdef __APPLE__
 #include <pthread/qos.h>
+#endif
 
 #include <algorithm>
 #include <stdexcept>
@@ -199,8 +201,10 @@ void SsdReaders::work(const std::shared_ptr<Batch> &batch, bool background) {
 }
 
 void SsdReaders::readerLoop() {
+#ifdef __APPLE__
   // A step waits on their reads.
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
   std::unique_lock lock(mutex_);
   for (;;) {
     std::shared_ptr<Batch> batch;

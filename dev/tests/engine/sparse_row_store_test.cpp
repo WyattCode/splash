@@ -13,7 +13,11 @@
 #include "model/WeightSource.hpp"
 
 #include <fcntl.h>
+#ifdef __APPLE__
 #include <mach/mach.h>
+#else
+#include "LinuxHost.hpp"
+#endif
 #include <unistd.h>
 
 #include <atomic>
@@ -159,11 +163,17 @@ void cacheBytesHoldTheirRows() {
 // The process's physical footprint: the memory it holds, which a page
 // counts toward once written.
 uint64_t footprint() {
+#ifdef __APPLE__
   task_vm_info_data_t info{};
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
   require(task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS,
           "the task's memory is unknown");
   return info.phys_footprint;
+#else
+  const std::optional<uint64_t> bytes = splash::host::processBytes();
+  require(bytes.has_value(), "the process's memory is unknown");
+  return *bytes;
+#endif
 }
 
 // A store's cache of about 256 MiB holds little of its memory once built,

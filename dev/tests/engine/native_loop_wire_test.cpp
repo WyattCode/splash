@@ -307,7 +307,7 @@ void testRequestFlagsReachTheModel() {
   loop.announceReady(protocol::peer::kTestReady);
   for (uint64_t id : {1, 2}) {
     auto input = request(id);
-    input.flags = id == 2 ? RequestIgnoreEndOfSequence : 0;
+    input.flags = id == 2 ? static_cast<uint32_t>(RequestIgnoreEndOfSequence) : 0u;
     require(loop.receive(protocol::peer::serialize(input)),
             "flagged request wire failed");
     runUntilIdle(loop);

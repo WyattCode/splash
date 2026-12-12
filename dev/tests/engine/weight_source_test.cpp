@@ -101,16 +101,30 @@ std::vector<bool> cachedPages(const std::filesystem::path &path, bool drop) {
   const int file = open(path.c_str(), O_RDONLY);
   require(file >= 0, "open the cache fixture");
   const size_t bytes = std::filesystem::file_size(path);
+#ifndef __APPLE__
+  // Linux's MS_INVALIDATE drops nothing from the page cache; the advice does,
+  // of pages already written back.
+  if (drop)
+    require(!fsync(file) && !posix_fadvise(file, 0, 0, POSIX_FADV_DONTNEED), "drop the cache fixture's pages");
+#endif
   void *mapped = mmap(nullptr, bytes, PROT_READ, MAP_SHARED, file, 0);
   close(file);
   require(mapped != MAP_FAILED, "map the cache fixture");
+#ifdef __APPLE__
   if (drop) require(!msync(mapped, bytes, MS_INVALIDATE), "drop the cache fixture's pages");
-  std::vector<char> resident((bytes + kPage - 1) / kPage);
+  using Residency = char;
+#else
+  using Residency = unsigned char;
+#endif
+  // mincore answers a byte per host page, 4 or 16 KiB.
+  const size_t hostPage = static_cast<size_t>(getpagesize());
+  std::vector<Residency> resident((bytes + hostPage - 1) / hostPage);
   const bool queried = !mincore(mapped, bytes, resident.data());
   munmap(mapped, bytes);
   require(queried, "query the cache fixture's pages");
-  std::vector<bool> result;
-  for (const char page : resident) result.push_back(page & MINCORE_INCORE);
+  std::vector<bool> result((bytes + kPage - 1) / kPage);
+  for (size_t i = 0; i < resident.size(); ++i)
+    if (resident[i] & 1) result[i * hostPage / kPage] = true;
   return result;
 }
 

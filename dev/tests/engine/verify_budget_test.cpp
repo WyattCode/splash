@@ -225,7 +225,14 @@ void policiesFitApart() {
   // Greedy lanes alone: the sampled model stays.
   for (uint32_t cycle = 0; cycle < VerifyBudget::kRefitCycles; ++cycle)
     budget.observe(std::array{greedy});
-  require(budget.acceptance(true) == down && budget.acceptance(false) != up,
+#ifdef __APPLE__
+  const bool kept = budget.acceptance(true) == down;
+#else
+  // Refit from its own rounding to float, a model may land a float's last
+  // place away (with glibc's exp, the sampled lanes' slope does).
+  const bool kept = distance(budget.acceptance(true), parametersOf(down)) < 1e-6;
+#endif
+  require(kept && budget.acceptance(false) != up,
           "a refit of the greedy lanes' labels moved the sampled lanes' model");
 }
 

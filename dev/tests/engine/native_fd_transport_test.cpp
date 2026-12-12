@@ -799,7 +799,11 @@ pid_t spawnRole(const char *self, std::string_view role, int in, int out, bool u
   posix_spawn_file_actions_init(&files);
   posix_spawn_file_actions_adddup2(&files, in, STDIN_FILENO);
   posix_spawn_file_actions_adddup2(&files, out, STDOUT_FILENO);
+#ifdef __APPLE__
   posix_spawn_file_actions_addinherit_np(&files, STDERR_FILENO);
+#else
+  posix_spawn_file_actions_addclosefrom_np(&files, STDERR_FILENO + 1);
+#endif
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
   sigset_t defaults, none;
@@ -809,8 +813,12 @@ pid_t spawnRole(const char *self, std::string_view role, int in, int out, bool u
   sigemptyset(&none);
   posix_spawnattr_setsigdefault(&attributes, &defaults);
   posix_spawnattr_setsigmask(&attributes, &none);
+#ifdef __APPLE__
   posix_spawnattr_setflags(&attributes,
                            POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT);
+#else
+  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+#endif
   std::vector<std::string> environment;
   for (char **variable = environ; *variable; ++variable)
     if (!std::string_view(*variable).starts_with("SPLASH_ENGINE_STOPPED_BY_PARENT="))

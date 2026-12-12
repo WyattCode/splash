@@ -36,7 +36,20 @@
 - **参考 logits 已导出**（从 llama.cpp）：工具和 20 条提示词在 `dev/cuda-spike/`，结果在 5090 主机的 `/root/p0-reference/reference`。
 - **P0 完成（2026-12-13）**：上游 issue 已开，[incoai/splash#1191](https://github.com/incoai/splash/issues/1191)，问是否接受 CUDA 后端、后端接口用哪种做法、可移植的主机端编译要不要先单独合入、没有 Mac 时怎么检查 Metal 回归。还没有回复。
 - **上游已有相关工作**：同一位外部作者的 [#982](https://github.com/incoai/splash/issues/982)（分阶段支持 Linux，Vulkan 后端）和 PR [#1079](https://github.com/incoai/splash/pull/1079)（实现，和 `main` 有冲突）。到 2026-12-13 维护者两处都没回复。动手改后端接口之前先看这三处的进展。
-- **还没开始**：P1 及以后。引擎代码一行没改。
+- **P1 在 5090 主机上完成（2026-12-13）**：控制面在 Linux 上编译通过，CPU 测试全绿（普通版 41 个，ASan/UBSan 和 TSan 版共 53 个，无失败）。另一台 Linux 机器还没跑，所以 P1 的完成标志只达成了一半。
+  - 只用于验证阶段的 CMake 在 `dev/cuda-spike/control-plane/`，原来的 Makefile 没改。在仓库根目录运行（需要 GCC、CMake ≥ 3.28、Ninja）：
+    ```sh
+    cmake -S dev/cuda-spike/control-plane -B build/control-plane -G Ninja
+    cmake --build build/control-plane
+    ctest --test-dir build/control-plane -j6 --output-on-failure   # -L plain|asan|tsan 只跑一类
+    ```
+  - `engine-sim` 的 sanitizer 版和 Mac 一样跳过两个太慢的场景，普通版跑全部场景。
+  - **范围**：`test-engine-cpu` 的 59 项里跑了 41 项（不链接引擎库的全部，加上 `command-limits`）。另外 18 项链接整个引擎库，需要 Metal 后端或 Objective-C++ 源文件，没有编：`vision-preparation`、`safetensors-checkpoint`、`model-configuration`、`family-values`、`gguf-reference`、`gguf-planner`、`linear-plan`、`attention-sweep`、`backend-benchmark`、`decode-profile`、`operator-workspace`、`ane-ffn-startup`、`execution-plans`、`kernel-selection`、`model-execution-plans`、`draft-vocabulary`、`runtime-bootstrap`、`native-arguments`。
+  - **引擎代码的改动**：新增 `runtime/LinuxHost.hpp`（读 `/proc` 里的内存和压力信息、查磁盘卷、丢页缓存），原文件里只加 `#ifdef __APPLE__` / `__x86_64__` 分支。按 Mac 展开条件编译后和原文件比对，只多了注释、空行、一处 include 顺序和 `Types.hpp` 里一行 `__builtin_unreachable()`。
+  - **测试的改动**：除了 Linux 分支，还改了几处只是碰巧在 Clang/Mac 上成立的写法（实参求值顺序、局部常量做默认实参、sized delete）。`verify_budget_test` 在 Linux 上把一处逐位相等放宽到 1e-6（差 1 个 float 末位）。
+  - **GCC 和 Clang 的差别**：CMake 里关了几类 Clang 不报的警告；ASan 版另外关了 UBSan 的三项空指针检查，开着时 `constexpr` 代码编不过。
+  - `ModelFactory`、`WeightImages`、`WeightStore`、`GgufPreparation` 这四个文件在 Linux 上还编不过（`sysctl`、`dispatch`、CommonCrypto、`__fp16`），P2/P3 要处理。`model/` 和 `ops/` 的其余 `.cpp` 已经能编译。
+- **还没开始**：P2 及以后。
 
 ## 仓库状态
 
@@ -76,12 +89,20 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. P0 已完成，两台机器都从 **P1** 开始。
+4. P0 已完成，P1 在 5090 主机上已通过。Linux 机器只差把上面“进度”里的三条命令跑一遍。
 
 ## 还没定的事
 
 - 没有 Mac（2026-12-12 确认）：参考结果用 llama.cpp 的，Mac 版能否编译靠 fork 的 CI 检查。正确性之外，计划里“和 Mac 版比平均接受长度”这一条也没有数据来源了。
-- **上游的态度**：等 [#1191](https://github.com/incoai/splash/issues/1191) 的回复。如果上游不收 CUDA 后端，或者更想要 Vulkan，要重新决定是只在 fork 里做，还是参与 #1079。
+- **上游的态度**：等 [#1191](https://github.com/incoai/splash/issues/1191) 的回复（2026-12-13 做 P1 时仍无回复，#982、#1079 也没有）。如果上游不收 CUDA 后端，或者更想要 Vulkan，要重新决定是只在 fork 里做，还是参与 #1079。
+  - P1 参考了 #1079 的主机端做法，没有照搬代码。它的 `AwakeClock` 在 Linux 上用 `CLOCK_BOOTTIME`，这个时钟计入睡眠时间，和引擎的要求相反；这里用的是 `CLOCK_MONOTONIC`。
+- **Mac 版能否编译还没验证。** fork 的 CI 只在推到 `main`、开 PR 或手动触发时运行，推 `cuda-spike` 不会触发；而且 `.github/workflows/ci.yml` 用的是 Blacksmith 的 macOS 运行器，fork 上没装 Blacksmith 的话任务会一直排队（没有实际触发过）。要靠 fork 的 CI，得先换成 GitHub 自带的 macOS 运行器。
+- **`runtime/engine` 的行数上限调高了**：`dev/tools/check_architecture.py` 从 35,611 改到 35,671。上游的规定是只有维护者能调高；以后往上游提的话要么和维护者商量，要么把 Linux 实现挪出 `runtime/engine`。
+- **Linux 上暂时简化的地方**，P4 测量前要回头看：
+  - SSD 上的 KV 文件走页缓存（Linux 没有 `F_NOCACHE`，也没改用 `O_DIRECT`）。
+  - 温度状态固定报 `nominal`。
+  - 内存压力按 `/proc/pressure/memory` 的 10 秒均值分级，10% 这个阈值是随手定的，没校准过。
+  - WSL 里 `/tmp` 是 tmpfs；缓存相关的测试要把 `TMPDIR` 指到 ext4（CMake 已经设好）。
 
 ## 给新机器上的 Claude 会话
 

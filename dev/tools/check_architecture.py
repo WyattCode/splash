@@ -455,8 +455,12 @@ NOTE_ALLOWANCE: dict[str, int] = {
 # (model::ModelMemoryPlan::holdShardedSelection). 35,611 adds 11 for
 # --ple-file-cache, off unless given, which lets a streamed MLX table read its
 # scales and biases through the file cache while the host has room for them
-# (RuntimeResourcesConfig::pleFileCache).
-ENGINE_LINE_BUDGET = 35_611
+# (RuntimeResourcesConfig::pleFileCache). 35,670 adds 59 for the Linux port
+# of the engine's host queries, each beside the Mac's under __APPLE__: host
+# memory and pressure, the disk tier's volume, a file's modification time and
+# the thermal state. 35,671 adds 1 for a return GCC asks past a covering
+# switch.
+ENGINE_LINE_BUDGET = 35_671
 C_LIKE_SUFFIXES = SOURCE_SUFFIXES | {".swift"}
 HASH_COMMENT_SUFFIXES = {"", ".sh", ".bash", ".fish", ".mk", ".yml", ".yaml", ".toml"}
 C_LIKE_COMMENT = re.compile(

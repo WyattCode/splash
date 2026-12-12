@@ -1,10 +1,14 @@
 #include "model/WeightSource.hpp"
 #include "AwakeClock.hpp"
 
+#ifdef __APPLE__
 #include <mach/mach.h>
+#include <sys/sysctl.h>
+#else
+#include "LinuxHost.hpp"
+#endif
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/sysctl.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -19,8 +23,25 @@
 #include <string>
 #include <system_error>
 
+#ifndef __APPLE__
+#define st_mtimespec st_mtim // POSIX's name of Darwin's field.
+#endif
+
 namespace splash::model {
 namespace {
+
+#ifndef __APPLE__
+// Drops the pages a read of an uncached source brought into the page cache,
+// when it ends: Linux has no F_NOCACHE, and O_DIRECT takes aligned reads only.
+struct DropAfterRead final {
+  int file;
+  uint64_t offset;
+  uint64_t bytes;
+  ~DropAfterRead() {
+    if (file >= 0) host::dropCachedPages(file, offset, bytes);
+  }
+};
+#endif
 
 // A source is a model's own file, so its failures name it.
 [[noreturn]] void fail(const char *operation, const std::filesystem::path &path) {
@@ -80,7 +101,13 @@ struct WeightSource::Impl {
   Impl(const std::filesystem::path &path, WeightReads reads) : path(path), reads(reads) {
     file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (file < 0) fail("unable to open", path);
+#ifdef __APPLE__
     if (fstat(file, &state) || (reads == WeightReads::Uncached && fcntl(file, F_NOCACHE, 1))) {
+#else
+    // Without readahead, so that a read brings in no page it does not drop.
+    if (fstat(file, &state) ||
+        (reads == WeightReads::Uncached && (errno = posix_fadvise(file, 0, 0, POSIX_FADV_RANDOM)))) {
+#endif
       const int error = errno;
       close(file);
       errno = error;
@@ -116,6 +143,9 @@ void WeightSource::readData(uint64_t offset, std::span<uint8_t> bytes, SourceRea
   readFile(impl_->dataOffset + offset, bytes, read);
 }
 void WeightSource::readFile(uint64_t offset, std::span<uint8_t> bytes, SourceRead read) const {
+#ifndef __APPLE__
+  const DropAfterRead dropped{impl_->reads == WeightReads::Uncached ? impl_->file : -1, offset, bytes.size()};
+#endif
   try {
     if (read == SourceRead::Blocks && impl_->reads == WeightReads::Uncached &&
         offset <= std::numeric_limits<uint64_t>::max() - bytes.size() &&
@@ -147,6 +177,7 @@ std::shared_ptr<const WeightSource> reopenWeightSource(const WeightSource &sourc
   return reopened;
 }
 
+#ifdef __APPLE__
 std::optional<FileCacheSample> sampleFileCache() noexcept {
   uint32_t level = 0, floor = 0;
   size_t levelSize = sizeof(level), floorSize = sizeof(floor);
@@ -167,6 +198,18 @@ std::optional<FileCacheSample> sampleFileCache() noexcept {
                          .fileBackedBytes = uint64_t{pages.external_page_count} * pageSize,
                          .floorBytes = uint64_t{floor} * pageSize};
 }
+#else
+// Linux keeps no minimum file cache, so the floor is none, and the room pages
+// read through the cache have is what the host can hand out without swapping.
+std::optional<FileCacheSample> sampleFileCache() noexcept {
+  const std::optional<host::Memory> memory = host::memory();
+  const std::optional<host::Stall> stall = host::memoryStall();
+  if (!memory || !stall) return std::nullopt;
+  return FileCacheSample{.normalPressure = stall->some < host::kStallPercent,
+                         .fileBackedBytes = memory->available,
+                         .floorBytes = 0};
+}
+#endif
 
 bool fileCacheRoom(const FileCacheSample &sample, uint64_t bytes) noexcept {
   return sample.normalPressure && sample.fileBackedBytes >= sample.floorBytes &&
@@ -195,6 +238,7 @@ bool CachedSpans::cached() {
 }
 
 void CachedSpans::drop() const noexcept {
+#ifdef __APPLE__
   const uint64_t page = static_cast<uint64_t>(getpagesize());
   for (const Span &span : spans_) {
     if (!span.file || !span.bytes) continue;
@@ -205,6 +249,11 @@ void CachedSpans::drop() const noexcept {
     msync(mapped, length, MS_INVALIDATE);
     munmap(mapped, length);
   }
+#else
+  // Linux's MS_INVALIDATE drops nothing from the page cache; the advice does.
+  for (const Span &span : spans_)
+    if (span.file) host::dropCachedPages(span.file->descriptor(), span.offset, span.bytes);
+#endif
 }
 
 void SourceTensor::read(uint64_t at, std::span<uint8_t> destination, SourceRead read) const {

@@ -3,7 +3,11 @@
 #include "StderrLine.hpp"
 
 #include <fcntl.h>
+#ifdef __APPLE__
 #include <sys/mount.h>
+#else
+#include "LinuxHost.hpp"
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,12 +23,14 @@ namespace {
 constexpr uint64_t kGiB = uint64_t{1} << 30;
 constexpr uint64_t kFloorBytes = 10 * kGiB;
 
+#ifdef __APPLE__
 // The volume fstatfs describes.
 DiskVolume volumeFrom(const struct statfs &status) {
   const uint64_t block = status.f_bsize;
   return {status.f_mntonname, uint64_t{status.f_bavail} * block,
           uint64_t{status.f_blocks} * block, (status.f_flags & MNT_LOCAL) != 0};
 }
+#endif
 
 } // namespace
 
@@ -33,10 +39,18 @@ std::optional<DiskVolume> volumeOf(const std::filesystem::path &path) {
   for (;;) {
     const int descriptor = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (descriptor >= 0) {
+#ifdef __APPLE__
       struct statfs status {};
       const bool measured = ::fstatfs(descriptor, &status) == 0;
       ::close(descriptor);
       return measured ? std::optional(volumeFrom(status)) : std::nullopt;
+#else
+      std::optional<host::Volume> found = host::volumeOf(descriptor, directory);
+      ::close(descriptor);
+      if (!found) return std::nullopt;
+      return DiskVolume{std::move(found->mountPoint), found->availableBytes,
+                        found->sizeBytes, found->local};
+#endif
     }
     if (!directory.has_relative_path())
       return std::nullopt;

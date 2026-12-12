@@ -4,11 +4,15 @@
 #include "engine/Engine.hpp"
 #include "engine/MemoryPlan.hpp"
 
+#ifdef __APPLE__
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #include <mach/vm_statistics.h>
 #include <sys/sysctl.h>
+#else
+#include "LinuxHost.hpp"
+#endif
 
 #include <algorithm>
 #include <limits>
@@ -34,6 +38,7 @@ uint64_t spareHeadroom(const HostMemory &host, uint64_t spareReserveBytes, uint6
   return saturatingSubtract(saturatingSubtract(host.spare, spareReserveBytes), reservedBytes);
 }
 
+#ifdef __APPLE__
 // The host's page counts and page size; false when macOS reports neither.
 bool sampleHostPages(vm_statistics64_data_t &pages, vm_size_t &pageSize) noexcept {
   mach_port_t host = mach_host_self();
@@ -46,6 +51,7 @@ bool sampleHostPages(vm_statistics64_data_t &pages, vm_size_t &pageSize) noexcep
   mach_port_deallocate(mach_task_self(), host);
   return pagesResult == KERN_SUCCESS && pageSize;
 }
+#endif
 
 // The class whose rule the host applies to a claim: memory a lane in
 // service takes in any case (ClaimSpec::laneNeeds) it judges as the lane's
@@ -68,6 +74,7 @@ HostMemory estimateHostMemory(const HostMemoryPages &statistics, uint64_t pageSi
   return {available, (pages + credit / 2) * pageSize};
 }
 
+#ifdef __APPLE__
 std::optional<HostMemory> queryHostMemory() noexcept {
   vm_size_t pageSize = 0;
   vm_statistics64_data_t statistics{};
@@ -122,6 +129,33 @@ std::optional<MemoryPressure> querySystemMemoryPressure() noexcept {
   default: return std::nullopt;
   }
 }
+#else
+std::optional<HostMemory> queryHostMemory() noexcept {
+  // Linux has no compressor to credit: what MemAvailable says is free.
+  const std::optional<host::Memory> memory = host::memory();
+  if (!memory) return std::nullopt;
+  const auto pageSize = static_cast<uint64_t>(getpagesize());
+  return estimateHostMemory({.free = memory->available / pageSize}, pageSize, false);
+}
+
+std::optional<HostTelemetry> queryHostTelemetry() noexcept {
+  const std::optional<host::Memory> memory = host::memory();
+  const std::optional<uint64_t> footprint = host::processBytes();
+  if (!memory || !footprint) return std::nullopt;
+  // Linux keeps no minimum file cache and compresses none of the process.
+  return HostTelemetry{.physFootprintBytes = *footprint,
+                       .fileBackedBytes = memory->fileBacked,
+                       .inactiveBytes = memory->inactive};
+}
+
+std::optional<MemoryPressure> querySystemMemoryPressure() noexcept {
+  // Some tasks stalling on memory is a warning, all of them is critical.
+  const std::optional<host::Stall> stall = host::memoryStall();
+  if (!stall) return std::nullopt;
+  if (stall->full >= host::kStallPercent) return MemoryPressure::Critical;
+  return stall->some >= host::kStallPercent ? MemoryPressure::Warning : MemoryPressure::Normal;
+}
+#endif
 
 MemoryGovernor::Reservation::Reservation(MemoryGovernor *owner, uint64_t bytes)
     : owner_(owner), bytes_(bytes) {}

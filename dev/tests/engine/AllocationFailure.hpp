@@ -15,3 +15,4 @@ void *operator new(size_t size) {
   throw std::bad_alloc();
 }
 void operator delete(void *memory) noexcept { std::free(memory); }
+void operator delete(void *memory, std::size_t) noexcept { std::free(memory); }

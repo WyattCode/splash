@@ -49,12 +49,14 @@ extern "C" ssize_t pwrite(int descriptor, const void *data, size_t bytes, off_t 
 }
 
 // While set, this test's files find a volume that returns no blocks, as HFS+
-// and exFAT refuse a punch: the slot file's fcntl is this one in the test
-// binary, which otherwise passes the call and its argument on.
+// and exFAT refuse a punch: the slot file's punch (fcntl on a Mac, fallocate
+// on Linux) is this one in the test binary, which otherwise passes the call
+// and its arguments on.
 static std::atomic<bool> refusingPunches{false};
 // While set, each punch takes this long first, as on slow storage.
 static std::atomic<int> punchMilliseconds{0};
 
+#ifdef __APPLE__
 extern "C" int fcntl(int descriptor, int command, ...) {
   if (command == F_PUNCHHOLE && refusingPunches.load()) {
     errno = ENOTTY;
@@ -70,6 +72,19 @@ extern "C" int fcntl(int descriptor, int command, ...) {
   static const auto next = reinterpret_cast<Control>(::dlsym(RTLD_NEXT, "fcntl"));
   return next(descriptor, command, argument);
 }
+#else
+extern "C" int fallocate(int descriptor, int mode, off_t offset, off_t bytes) {
+  if ((mode & FALLOC_FL_PUNCH_HOLE) && refusingPunches.load()) {
+    errno = EOPNOTSUPP;
+    return -1;
+  }
+  if (mode & FALLOC_FL_PUNCH_HOLE)
+    std::this_thread::sleep_for(std::chrono::milliseconds(punchMilliseconds.load()));
+  using Allocate = int (*)(int, int, off_t, off_t);
+  static const auto next = reinterpret_cast<Allocate>(::dlsym(RTLD_NEXT, "fallocate"));
+  return next(descriptor, mode, offset, bytes);
+}
+#endif
 
 using splash::AwakeClock;
 using splash::kHostPageBytes;

@@ -4,7 +4,9 @@
 #include "engine/MemoryGovernor.hpp"
 #include "engine/MemoryPlan.hpp"
 
+#ifdef __APPLE__
 #include <mach/mach.h>
+#endif
 
 #include <cstdlib>
 #include <functional>
@@ -404,6 +406,7 @@ void testReleasedBytesPayPastTheLimitAndTheHeldRoom() {
 // The host telemetry reads the task's footprint and compressed bytes, not its resident size, and the host's
 // file-backed, inactive plus speculative and file cache pages, not its active ones; the snapshot carries it.
 void testHostTelemetryReadsTheTaskAndTheHost() {
+#ifdef __APPLE__
   task_vm_info_data_t task{};
   task.phys_footprint = 3 * kGiB;
   task.compressed = 256 * kMiB;
@@ -420,6 +423,7 @@ void testHostTelemetryReadsTheTaskAndTheHost() {
               telemetry.fileCacheMinimumBytes == 400 * 16384ULL,
           "the host telemetry did not read the task's footprint and compressed bytes and the host's file-backed, "
           "inactive and speculative pages and file cache minimum");
+#endif
   // macOS sets the file cache minimum only once its pageout has run, so a freshly booted Mac reports 0.
   const std::optional<HostTelemetry> live = queryHostTelemetry();
   require(live && live->physFootprintBytes, "the live host telemetry is missing or has no footprint");

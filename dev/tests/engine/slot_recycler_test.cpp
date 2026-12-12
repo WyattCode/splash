@@ -24,6 +24,7 @@ void *operator new(size_t size) {
   throw std::bad_alloc();
 }
 void operator delete(void *memory) noexcept { std::free(memory); }
+void operator delete(void *memory, std::size_t) noexcept { std::free(memory); }
 
 using splash::model::SlotRecycler;
 using splash::test::rejects;
@@ -381,7 +382,9 @@ void claimsAllocateNothing() {
       else static_cast<void>(slots.claim(key, load, chunk));
     if (load % 50 == 0) slots.free(*slots.find(keys.front()));
   }
-  require(allocations == before, "a claim allocated: " + std::to_string(allocations - before) + " allocations");
+  // Counted before the message is built, which allocates: GCC builds it first.
+  const uint64_t claimed = allocations - before;
+  require(!claimed, "a claim allocated: " + std::to_string(claimed) + " allocations");
   require(slots.ghostHits() > 0, "the loads hit no ghost");
 }
 
