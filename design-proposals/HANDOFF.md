@@ -10,6 +10,7 @@
 4. **开发环境：5090 主机（Windows 11）上的 WSL2 Ubuntu 26.04**（2026-12-12 改用现成的 26.04，不另装 24.04）。原生 Windows 编译放到验证之后。
    另一台 Linux 机器没有 5090，可以用来做 P1：控制面只编译和跑 CPU 测试，不需要 GPU，可以和 5090 主机的工作同时进行。
 5. **速度门槛：开 DFlash2 后，比 llama.cpp 开 DFlash2 快 ≥ 1.3×**（4k 时即 ≥ 236 tok/s）。量法和依据见计划第 1 节和 P0 结果。
+6. **正确性标准：top-1 一致率 ≥ 99%、KL 均值 ≤ 0.01、分歧处差距全部 ≤ 0.5 nats。** 原来的“前 64 个 token 完全一致”已去掉，llama.cpp 自己换一条计算路径就通不过。
 
 ## 结论依据（代码里查到的）
 
@@ -32,7 +33,8 @@
 - **P0 部分完成（2026-12-12，5090 主机）**：环境装好，llama.cpp 基线测完（开和不开 DFlash2），量化类型清单拿到，速度门槛定下。数字见计划的“P0 结果”。
   - 要点：llama.cpp 开 DFlash2 在 4k 时是 181.6 tok/s，是不开时（76.3）的 2.38×；目标模型里 IQ4_XS 占比最大，原计划没预计到。
   - WSL 里的位置：仓库 `/root/src/splash`，llama.cpp `/root/src/llama.cpp`，模型 `/root/models`，测速脚本和原始数据 `/root/baseline`（还没提交进仓库）。
-- **P0 还剩**：参考 logits、上游 issue。
+- **参考 logits 已导出**（从 llama.cpp）：工具和 20 条提示词在 `dev/cuda-spike/`，结果在 5090 主机的 `/root/p0-reference/reference`。
+- **P0 还剩**：上游 issue。
 - **还没开始**：P1 及以后。引擎代码一行没改。
 
 ## 仓库状态
@@ -73,17 +75,16 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. 接着做 **P0** 剩下的两项（Linux 机器直接从 P1 开始）：
-   - 准备参考 logits；
+4. 接着做 **P0** 剩下的一项（Linux 机器直接从 P1 开始）：
    - 在上游开 issue，询问对后端抽象层和 CUDA 后端的态度。
 
 ## 还没定的事
 
-- **有没有 Mac 能用。** 有的话，在 Mac 上跑 `make teacher-logits` 生成 Splash 自己的参考 logits，同时用它确认后端接口改完后 Mac 版还能编译。没有的话就拿 llama.cpp 做参考，并依靠 fork 的 CI 检查 Mac 构建。
+- 没有 Mac（2026-12-12 确认）：参考结果用 llama.cpp 的，Mac 版能否编译靠 fork 的 CI 检查。正确性之外，计划里“和 Mac 版比平均接受长度”这一条也没有数据来源了。
 - **上游 issue**：还没开，草稿也没写。
 
 ## 给新机器上的 Claude 会话
 
-旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 剩下的两项开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
+旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 剩下的上游 issue 开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
 
 每完成一个阶段，就更新本文件的"进度"和"还没定的事"两节，并推到 fork。
