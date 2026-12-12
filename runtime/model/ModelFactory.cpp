@@ -8,7 +8,11 @@
 #include "model/SparseRowStore.hpp"
 #include "model/VisionLoader.hpp"
 
+#ifdef __APPLE__
 #include <sys/sysctl.h>
+#else
+#include <sys/utsname.h>
+#endif
 
 #include <array>
 #include <functional>
@@ -176,12 +180,19 @@ LoadedModel loadModel(metal::MetalBackend &backend,
 std::string stepCostsKey(const LoadedModel &model, const kv::PageStorage &kvPages,
                          const QwenStateStorage &stateStorage, const ops::ExecutionPlans &operators,
                          const metal::MetalBackend &backend, std::string_view buildId) {
+#ifdef __APPLE__
   // The macOS version and build, as the kernel names them.
   const auto kernel = [](const char *name) {
     std::array<char, 64> value{};
     size_t size = value.size();
     return sysctlbyname(name, value.data(), &size, nullptr, 0) ? std::string() : std::string(value.data());
   };
+  const std::string system = " macos " + kernel("kern.osproductversion") + " " + kernel("kern.osversion");
+#else
+  utsname named{};
+  const std::string system =
+      uname(&named) ? std::string(" linux") : std::string(" linux ") + named.release + " " + named.version;
+#endif
   const ExpertStoreStats experts = model.expertStore() ? model.expertStore()->stats() : ExpertStoreStats{};
   const SparseRowStore *table = model.streamedTable();
   return "verify budget step costs models " + model.manifestFingerprintSha256 + " kv " +
@@ -190,8 +201,7 @@ std::string stepCostsKey(const LoadedModel &model, const kv::PageStorage &kvPage
          std::to_string(operators.linear().int8Activations() == ops::Int8Activations::On) + " experts " +
          std::to_string(experts.capBytes) + " floor " + std::to_string(experts.floorBytes) + " table " +
          std::to_string(table ? table->committedBytes() : 0) + " device " + backend.capabilities().deviceName +
-         " macos " + kernel("kern.osproductversion") + " " + kernel("kern.osversion") + " build " +
-         std::string(buildId) + " lanes ";
+         system + " build " + std::string(buildId) + " lanes ";
 }
 
 } // namespace splash::model

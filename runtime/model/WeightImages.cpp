@@ -2,7 +2,9 @@
 
 #include "model/Bfloat16.hpp"
 
+#ifdef __APPLE__
 #include <dispatch/dispatch.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -118,8 +120,8 @@ void parallelFor(size_t count, const std::function<void(size_t index, unsigned t
     std::exception_ptr failure;
   } work(task, count);
   // Each worker takes indices until none is left; libdispatch runs the
-  // workers on its own threads.
-  dispatch_apply_f(std::min<size_t>(count, loadThreads()), DISPATCH_APPLY_AUTO, &work, [](void *context, size_t thread) {
+  // workers on its own threads on a Mac.
+  const auto worker = [](void *context, size_t thread) {
     auto &work = *static_cast<Work *>(context);
     for (size_t index; !work.failed.load(std::memory_order_relaxed) && (index = work.next++) < work.count;) {
       try {
@@ -130,7 +132,18 @@ void parallelFor(size_t count, const std::function<void(size_t index, unsigned t
         work.failed = true;
       }
     }
-  });
+  };
+  const size_t workers = std::min<size_t>(count, loadThreads());
+#ifdef __APPLE__
+  dispatch_apply_f(workers, DISPATCH_APPLY_AUTO, &work, worker);
+#else
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(workers);
+    for (size_t thread = 1; thread < workers; ++thread) threads.emplace_back(worker, &work, thread);
+    if (workers) worker(&work, 0);
+  }
+#endif
   if (work.failure) std::rethrow_exception(work.failure);
 }
 

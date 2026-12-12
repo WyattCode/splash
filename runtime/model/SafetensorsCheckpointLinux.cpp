@@ -1,0 +1,144 @@
+// SafetensorsCheckpoint.mm for Linux: the same checks, read with model/Json.hpp.
+
+#include "model/SafetensorsCheckpoint.hpp"
+#include "Checked.hpp"
+#include "model/Json.hpp"
+#include "model/WeightStore.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <map>
+
+namespace splash::model {
+namespace {
+
+uint64_t number(const json::Value &value) {
+  const double *held = value.as<double>();
+  if (!held) throw WeightStoreError("safetensors metadata requires an integer");
+  const double real = *held;
+  // A double holds every integer exactly only up to 2^53 - 1.
+  if (!std::isfinite(real) || real < 0 || real > 9007199254740991.0 || std::floor(real) != real)
+    throw WeightStoreError("invalid safetensors integer");
+  return static_cast<uint64_t>(real);
+}
+
+uint32_t elementBytes(const std::string &type) {
+  if (type == "BF16" || type == "F16" || type == "I16" || type == "U16") return 2;
+  if (type == "F32" || type == "I32" || type == "U32") return 4;
+  if (type == "F64" || type == "I64" || type == "U64") return 8;
+  if (type == "BOOL" || type == "I8" || type == "U8" || type == "F8_E4M3") return 1;
+  throw WeightStoreError("unsupported safetensors dtype: " + type);
+}
+
+using TensorIndex = std::map<std::string, SourceTensor, std::less<>>;
+
+SourceTensor tensorRecord(const json::Value &value, const WeightSource &file, uint64_t dataBytes) {
+  const json::Object *record = json::object(value);
+  const std::string *dtype = record ? json::member(*record, "dtype").as<std::string>() : nullptr;
+  const json::Array *shape = record ? json::array(json::member(*record, "shape")) : nullptr;
+  const json::Array *offsets = record ? json::array(json::member(*record, "data_offsets")) : nullptr;
+  if (!dtype || !shape || !offsets || offsets->size() != 2) throw WeightStoreError("invalid safetensors record");
+  if (shape->size() > 8) throw WeightStoreError("source tensor metadata exceeds bounds");
+  SourceTensor tensor;
+  tensor.file = &file;
+  tensor.dtype = *dtype;
+  tensor.bytes = elementBytes(tensor.dtype);
+  for (const json::Value &dimension : *shape) {
+    tensor.shape.push_back(number(dimension));
+    tensor.bytes = checkedMultiply<WeightStoreError>(tensor.bytes, tensor.shape.back(), "source tensor size");
+  }
+  const uint64_t begin = number((*offsets)[0]);
+  const uint64_t end = number((*offsets)[1]);
+  if (end < begin || end - begin != tensor.bytes || end > dataBytes)
+    throw WeightStoreError("safetensors data range is invalid");
+  tensor.offset = begin;
+  return tensor;
+}
+
+// The bound on one shard's header, the safetensors format's own, on all of a
+// checkpoint's and on its tensors.
+constexpr uint64_t kMaxHeaderBytes = 100'000'000, kMaxMetadataBytes = uint64_t{256} << 20;
+constexpr size_t kMaxTensors = size_t{1} << 20;
+
+void indexShard(WeightSource &file, TensorIndex &tensors, uint64_t &metadataBytes) {
+  if (file.bytes() < 8) throw WeightStoreError("truncated safetensors file");
+  uint64_t headerBytes = 0;
+  readWeightBytes(file.descriptor(), 0, {reinterpret_cast<uint8_t *>(&headerBytes), 8});
+  if (!headerBytes || headerBytes > kMaxHeaderBytes || headerBytes > file.bytes() - 8 ||
+      (metadataBytes += headerBytes) > kMaxMetadataBytes)
+    throw WeightStoreError("safetensors header exceeds metadata or file bounds");
+  file.setDataOffset(8 + headerBytes);
+  std::string header(headerBytes, '\0');
+  readWeightBytes(file.descriptor(), 8, {reinterpret_cast<uint8_t *>(header.data()), header.size()});
+  const json::Value parsed = json::parse(header);
+  const json::Object *index = json::object(parsed);
+  if (!index) throw WeightStoreError("invalid safetensors JSON object");
+  std::vector<std::pair<uint64_t, uint64_t>> ranges;
+  for (const auto &[name, record] : *index) {
+    if (name.size() > 1024) throw WeightStoreError("invalid tensor name");
+    if (name == "__metadata__") continue;
+    if (tensors.size() == kMaxTensors) throw WeightStoreError("source tensor metadata exceeds bounds");
+    SourceTensor tensor = tensorRecord(record, file, file.bytes() - file.dataOffset());
+    if (tensor.bytes) ranges.emplace_back(tensor.offset, tensor.offset + tensor.bytes);
+    if (!tensors.emplace(name, std::move(tensor)).second)
+      throw WeightStoreError("duplicate source tensor: " + name);
+  }
+  std::sort(ranges.begin(), ranges.end());
+  for (size_t i = 1; i < ranges.size(); ++i)
+    if (ranges[i].first < ranges[i - 1].second) throw WeightStoreError("overlapping source tensors");
+}
+
+std::vector<std::filesystem::path> shardPaths(const std::filesystem::path &directory) {
+  const std::string missing = "no safetensors weights in " + directory.string();
+  std::error_code unreadable;
+  std::filesystem::directory_iterator entries(directory, unreadable);
+  if (unreadable) throw WeightStoreError(missing + ": " + unreadable.message());
+  std::vector<std::filesystem::path> paths;
+  for (const auto &entry : entries)
+    if (entry.path().extension() == ".safetensors") {
+      if (paths.size() == 1024) throw WeightStoreError("too many source shards");
+      paths.push_back(entry.path());
+    }
+  if (paths.empty()) throw WeightStoreError(missing);
+  std::sort(paths.begin(), paths.end());
+  return paths;
+}
+
+} // namespace
+
+struct SafetensorsCheckpoint::Impl {
+  std::vector<std::unique_ptr<WeightSource>> files;
+  TensorIndex tensors;
+};
+
+SafetensorsCheckpoint::SafetensorsCheckpoint(const std::filesystem::path &directory)
+    : impl_(std::make_unique<Impl>()) {
+  uint64_t metadataBytes = 0;
+  for (const auto &path : shardPaths(directory)) {
+    auto file = std::make_unique<WeightSource>(path);
+    indexShard(*file, impl_->tensors, metadataBytes);
+    impl_->files.push_back(std::move(file));
+  }
+}
+SafetensorsCheckpoint::~SafetensorsCheckpoint() = default;
+
+const SourceTensor *SafetensorsCheckpoint::find(std::string_view name) const noexcept {
+  const auto found = impl_->tensors.find(name);
+  return found == impl_->tensors.end() ? nullptr : &found->second;
+}
+const SourceTensor &SafetensorsCheckpoint::require(std::string_view name) const {
+  const SourceTensor *tensor = find(name);
+  if (!tensor) throw WeightStoreError("missing source tensor: " + std::string(name));
+  return *tensor;
+}
+std::vector<std::string> SafetensorsCheckpoint::names(std::string_view prefix) const {
+  std::vector<std::string> result;
+  for (auto it = impl_->tensors.lower_bound(prefix); it != impl_->tensors.end() && it->first.starts_with(prefix); ++it)
+    result.push_back(it->first);
+  return result;
+}
+void SafetensorsCheckpoint::checkUnchanged() const { for (const auto &source : impl_->files) source->checkUnchanged(); }
+
+} // namespace splash::model

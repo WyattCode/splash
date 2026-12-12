@@ -1,0 +1,513 @@
+#pragma once
+// The part of the Metal Shading Language the kernels this backend compiles
+// use, for NVRTC: runtime/metal/kernels sources are compiled as they are, with
+// every function and variable a device one (--device-as-default-execution-space)
+// and __METAL_VERSION__ defined, so the shared headers take their Metal side.
+//
+// A SIMD group is a warp (32 threads on both), a threadgroup a block.
+
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+
+// Metal's 16-bit types: CUDA names `half` itself.
+typedef __nv_bfloat16 bfloat;
+
+typedef unsigned char uchar;
+typedef unsigned short ushort;
+typedef unsigned int uint;
+typedef unsigned long ulong;
+typedef unsigned char uint8_t;
+typedef unsigned short uint16_t;
+typedef unsigned int uint32_t;
+typedef unsigned long uint64_t;
+typedef signed char int8_t;
+typedef short int16_t;
+typedef int int32_t;
+typedef long int64_t;
+
+#define INFINITY (__int_as_float(0x7f800000))
+#define NAN (__int_as_float(0x7fffffff))
+#define FLT_MAX 3.402823466e+38f
+#define FLT_MIN 1.175494351e-38f
+
+// Vector types, which have the names of CUDA's but constructors, subscripts and
+// arithmetic too.
+namespace metal {
+
+// The scalar forms of the functions given vector forms below, which would
+// otherwise hide them in here and take a scalar as a vector.
+using ::abs;
+using ::floor;
+using ::fma;
+using ::max;
+using ::min;
+using ::rint;
+using ::sqrt;
+
+template <class T> struct msl_vec2 {
+  T x, y;
+  msl_vec2() = default;
+  constexpr msl_vec2(T v) : x(v), y(v) {}
+  constexpr msl_vec2(T a, T b) : x(a), y(b) {}
+  template <class U> explicit constexpr msl_vec2(msl_vec2<U> v) : x(T(v.x)), y(T(v.y)) {}
+  T &operator[](uint i) { return (&x)[i]; }
+  T operator[](uint i) const { return (&x)[i]; }
+};
+template <class T> struct msl_vec3 {
+  union {
+    struct { T x, y, z; };
+    struct { msl_vec2<T> xy; };
+  };
+  msl_vec3() = default;
+  constexpr msl_vec3(T v) : x(v), y(v), z(v) {}
+  constexpr msl_vec3(T a, T b, T c) : x(a), y(b), z(c) {}
+  template <class U> explicit constexpr msl_vec3(msl_vec3<U> v) : x(T(v.x)), y(T(v.y)), z(T(v.z)) {}
+  T &operator[](uint i) { return (&x)[i]; }
+  T operator[](uint i) const { return (&x)[i]; }
+};
+template <class T> struct msl_vec4 {
+  union {
+    struct { T x, y, z, w; };
+    struct { msl_vec2<T> xy, zw; };
+  };
+  msl_vec4() = default;
+  constexpr msl_vec4(T v) : x(v), y(v), z(v), w(v) {}
+  constexpr msl_vec4(T a, T b, T c, T d) : x(a), y(b), z(c), w(d) {}
+  msl_vec4(msl_vec2<T> a, msl_vec2<T> b) : x(a.x), y(a.y), z(b.x), w(b.y) {}
+  template <class U> explicit msl_vec4(const msl_vec4<U> &v) : x(T(v.x)), y(T(v.y)), z(T(v.z)), w(T(v.w)) {}
+  T &operator[](uint i) { return (&x)[i]; }
+  T operator[](uint i) const { return (&x)[i]; }
+};
+
+// The scalar side is not deduced, so `vector << 12` takes the vector's type.
+template <class T> struct msl_same { using type = T; };
+#define SPLASH_MSL_OP(op)                                                                                     \
+  template <class T> inline msl_vec2<T> operator op(msl_vec2<T> a, msl_vec2<T> b) {                           \
+    return {T(a.x op b.x), T(a.y op b.y)};                                                                    \
+  }                                                                                                           \
+  template <class T> inline msl_vec2<T> operator op(msl_vec2<T> a, typename msl_same<T>::type b) { return a op msl_vec2<T>(b); }       \
+  template <class T> inline msl_vec2<T> operator op(typename msl_same<T>::type a, msl_vec2<T> b) { return msl_vec2<T>(a) op b; }       \
+  template <class T> inline msl_vec2<T> &operator op##=(msl_vec2<T> &a, msl_vec2<T> b) { return a = a op b; } \
+  template <class T> inline msl_vec2<T> &operator op##=(msl_vec2<T> &a, typename msl_same<T>::type b) {       \
+    return a = a op msl_vec2<T>(b);                                                                           \
+  }                                                                                                           \
+  template <class T> inline msl_vec4<T> &operator op##=(msl_vec4<T> &a, typename msl_same<T>::type b) {       \
+    return a = a op msl_vec4<T>(b);                                                                           \
+  }                                                                                                           \
+  template <class T> inline msl_vec3<T> operator op(msl_vec3<T> a, msl_vec3<T> b) {                           \
+    return {T(a.x op b.x), T(a.y op b.y), T(a.z op b.z)};                                                     \
+  }                                                                                                           \
+  template <class T> inline msl_vec3<T> operator op(msl_vec3<T> a, typename msl_same<T>::type b) { return a op msl_vec3<T>(b); }       \
+  template <class T> inline msl_vec3<T> operator op(typename msl_same<T>::type a, msl_vec3<T> b) { return msl_vec3<T>(a) op b; }       \
+  template <class T> inline msl_vec3<T> &operator op##=(msl_vec3<T> &a, msl_vec3<T> b) { return a = a op b; } \
+  template <class T> inline msl_vec4<T> operator op(const msl_vec4<T> &a, const msl_vec4<T> &b) {             \
+    return {T(a.x op b.x), T(a.y op b.y), T(a.z op b.z), T(a.w op b.w)};                                      \
+  }                                                                                                           \
+  template <class T> inline msl_vec4<T> operator op(const msl_vec4<T> &a, typename msl_same<T>::type b) { return a op msl_vec4<T>(b); }\
+  template <class T> inline msl_vec4<T> operator op(typename msl_same<T>::type a, const msl_vec4<T> &b) { return msl_vec4<T>(a) op b; }\
+  template <class T> inline msl_vec4<T> &operator op##=(msl_vec4<T> &a, const msl_vec4<T> &b) {               \
+    return a = a op b;                                                                                        \
+  }
+SPLASH_MSL_OP(+)
+SPLASH_MSL_OP(-)
+SPLASH_MSL_OP(*)
+SPLASH_MSL_OP(/)
+SPLASH_MSL_OP(%)
+SPLASH_MSL_OP(&)
+SPLASH_MSL_OP(|)
+SPLASH_MSL_OP(^)
+SPLASH_MSL_OP(<<)
+SPLASH_MSL_OP(>>)
+#undef SPLASH_MSL_OP
+template <class T> inline msl_vec2<T> operator-(msl_vec2<T> v) { return {T(-v.x), T(-v.y)}; }
+template <class T> inline msl_vec3<T> operator-(msl_vec3<T> v) { return {T(-v.x), T(-v.y), T(-v.z)}; }
+template <class T> inline msl_vec4<T> operator-(const msl_vec4<T> &v) { return {T(-v.x), T(-v.y), T(-v.z), T(-v.w)}; }
+#define SPLASH_MSL_COMPARE(op)                                                                         \
+  template <class T> inline msl_vec2<bool> operator op(msl_vec2<T> a, msl_vec2<T> b) {                 \
+    return {a.x op b.x, a.y op b.y};                                                                   \
+  }                                                                                                    \
+  template <class T> inline msl_vec2<bool> operator op(msl_vec2<T> a, typename msl_same<T>::type b) {  \
+    return a op msl_vec2<T>(b);                                                                        \
+  }                                                                                                    \
+  template <class T> inline msl_vec4<bool> operator op(const msl_vec4<T> &a, const msl_vec4<T> &b) {   \
+    return {a.x op b.x, a.y op b.y, a.z op b.z, a.w op b.w};                                           \
+  }                                                                                                    \
+  template <class T>                                                                                   \
+  inline msl_vec4<bool> operator op(const msl_vec4<T> &a, typename msl_same<T>::type b) {              \
+    return a op msl_vec4<T>(b);                                                                        \
+  }
+SPLASH_MSL_COMPARE(==)
+SPLASH_MSL_COMPARE(!=)
+SPLASH_MSL_COMPARE(<)
+SPLASH_MSL_COMPARE(>)
+SPLASH_MSL_COMPARE(<=)
+SPLASH_MSL_COMPARE(>=)
+#undef SPLASH_MSL_COMPARE
+inline bool any(msl_vec2<bool> v) { return v.x || v.y; }
+inline bool any(const msl_vec4<bool> &v) { return v.x || v.y || v.z || v.w; }
+inline bool all(msl_vec2<bool> v) { return v.x && v.y; }
+inline bool all(const msl_vec4<bool> &v) { return v.x && v.y && v.z && v.w; }
+inline float dot(msl_vec2<float> a, msl_vec2<float> b) { return a.x * b.x + a.y * b.y; }
+inline float dot(const msl_vec4<float> &a, const msl_vec4<float> &b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+}
+#define SPLASH_MSL_BINARY(name, scalar)                                                                \
+  inline msl_vec2<float> name(msl_vec2<float> a, msl_vec2<float> b) {                                  \
+    return {scalar(a.x, b.x), scalar(a.y, b.y)};                                                       \
+  }                                                                                                    \
+  inline msl_vec4<float> name(const msl_vec4<float> &a, const msl_vec4<float> &b) {                    \
+    return {scalar(a.x, b.x), scalar(a.y, b.y), scalar(a.z, b.z), scalar(a.w, b.w)};                   \
+  }
+SPLASH_MSL_BINARY(max, fmaxf)
+SPLASH_MSL_BINARY(min, fminf)
+#undef SPLASH_MSL_BINARY
+inline msl_vec2<float> clamp(msl_vec2<float> v, float low, float high) {
+  return min(max(v, msl_vec2<float>(low)), msl_vec2<float>(high));
+}
+inline msl_vec4<float> clamp(const msl_vec4<float> &v, float low, float high) {
+  return min(max(v, msl_vec4<float>(low)), msl_vec4<float>(high));
+}
+inline msl_vec2<float> fma(msl_vec2<float> a, msl_vec2<float> b, msl_vec2<float> c) {
+  return {fmaf(a.x, b.x, c.x), fmaf(a.y, b.y, c.y)};
+}
+inline msl_vec4<float> fma(const msl_vec4<float> &a, const msl_vec4<float> &b, const msl_vec4<float> &c) {
+  return {fmaf(a.x, b.x, c.x), fmaf(a.y, b.y, c.y), fmaf(a.z, b.z, c.z), fmaf(a.w, b.w, c.w)};
+}
+
+using msl_float2 = msl_vec2<float>;
+using msl_float3 = msl_vec3<float>;
+using msl_float4 = msl_vec4<float>;
+using msl_uint2 = msl_vec2<uint>;
+using msl_uint3 = msl_vec3<uint>;
+using msl_uint4 = msl_vec4<uint>;
+using msl_int2 = msl_vec2<int>;
+using msl_int4 = msl_vec4<int>;
+using msl_ushort2 = msl_vec2<ushort>;
+using msl_ushort3 = msl_vec3<ushort>;
+using msl_ushort4 = msl_vec4<ushort>;
+using msl_half2 = msl_vec2<half>;
+using msl_half4 = msl_vec4<half>;
+using bfloat2 = msl_vec2<bfloat>;
+using bfloat4 = msl_vec4<bfloat>;
+using msl_char2 = msl_vec2<signed char>;
+using msl_char4 = msl_vec4<signed char>;
+using msl_uchar2 = msl_vec2<uchar>;
+using msl_uchar4 = msl_vec4<uchar>;
+using msl_bool2 = msl_vec2<bool>;
+using msl_bool4 = msl_vec4<bool>;
+// The packed types: the same members, and the alignment of one element.
+template <class T> struct msl_packed4 {
+  T x, y, z, w;
+  msl_packed4() = default;
+  msl_packed4(const msl_vec4<T> &v) : x(v.x), y(v.y), z(v.z), w(v.w) {}
+  operator msl_vec4<T>() const { return {x, y, z, w}; }
+  T &operator[](uint i) { return (&x)[i]; }
+  T operator[](uint i) const { return (&x)[i]; }
+};
+using packed_uint4 = msl_packed4<uint>;
+using packed_float4 = msl_packed4<float>;
+template <class T, int N> struct msl_vector;
+template <class T> struct msl_vector<T, 2> { using type = msl_vec2<T>; };
+template <class T> struct msl_vector<T, 3> { using type = msl_vec3<T>; };
+template <class T> struct msl_vector<T, 4> { using type = msl_vec4<T>; };
+template <class T> struct msl_vec8 {
+  T v[8];
+  T &operator[](uint i) { return v[i]; }
+  T operator[](uint i) const { return v[i]; }
+};
+template <class T> struct msl_vector<T, 8> { using type = msl_vec8<T>; };
+template <class T, int N> using vec = typename msl_vector<T, N>::type;
+
+template <class To, class From> inline To as_type(const From &from) {
+  static_assert(sizeof(To) == sizeof(From));
+  To to;
+  memcpy(&to, &from, sizeof(To));
+  return to;
+}
+template <bool B, class T, class F> struct msl_conditional { using type = T; };
+template <class T, class F> struct msl_conditional<false, T, F> { using type = F; };
+template <bool B, class T, class F> using conditional_t = typename msl_conditional<B, T, F>::type;
+template <class A, class B> struct is_same { static constexpr bool value = false; };
+template <class A> struct is_same<A, A> { static constexpr bool value = true; };
+template <class A, class B> constexpr bool is_same_v = is_same<A, B>::value;
+
+// Integer functions CUDA does not name.
+inline uint popcount(uint v) { return __popc(v); }
+inline uint ctz(uint v) { return v ? __ffs(int(v)) - 1 : 32; }
+inline uint clz(uint v) { return __clz(int(v)); }
+inline uint clamp(uint v, uint low, uint high) { return min(max(v, low), high); }
+inline int clamp(int v, int low, int high) { return min(max(v, low), high); }
+inline float clamp(float v, float low, float high) { return fminf(fmaxf(v, low), high); }
+template <class T> inline T select(T a, T b, bool c) { return c ? b : a; }
+template <class T> inline msl_vec2<T> select(msl_vec2<T> a, msl_vec2<T> b, msl_bool2 c) {
+  return {c.x ? b.x : a.x, c.y ? b.y : a.y};
+}
+template <class T> inline msl_vec4<T> select(const msl_vec4<T> &a, const msl_vec4<T> &b, const msl_bool4 &c) {
+  return {c.x ? b.x : a.x, c.y ? b.y : a.y, c.z ? b.z : a.z, c.w ? b.w : a.w};
+}
+
+#define SPLASH_MSL_MATH(name, scalar)                                                                  \
+  inline msl_vec2<float> name(msl_vec2<float> v) { return {scalar(v.x), scalar(v.y)}; }                \
+  inline msl_vec3<float> name(msl_vec3<float> v) { return {scalar(v.x), scalar(v.y), scalar(v.z)}; }   \
+  inline msl_vec4<float> name(const msl_vec4<float> &v) {                                              \
+    return {scalar(v.x), scalar(v.y), scalar(v.z), scalar(v.w)};                                       \
+  }
+
+SPLASH_MSL_MATH(rint, rintf)
+SPLASH_MSL_MATH(sqrt, sqrtf)
+SPLASH_MSL_MATH(floor, floorf)
+SPLASH_MSL_MATH(abs, fabsf)
+
+namespace fast {
+inline float exp(float v) { return __expf(v); }
+inline float exp2(float v) { return exp2f(v); }
+inline float log(float v) { return __logf(v); }
+inline float log2(float v) { return __log2f(v); }
+SPLASH_MSL_MATH(exp, __expf)
+SPLASH_MSL_MATH(exp2, exp2f)
+SPLASH_MSL_MATH(log, __logf)
+SPLASH_MSL_MATH(log2, __log2f)
+} // namespace fast
+namespace precise {
+inline float divide(float a, float b) { return a / b; }
+inline float exp(float v) { return expf(v); }
+inline float log(float v) { return logf(v); }
+inline float rint(float v) { return rintf(v); }
+inline float tanh(float v) { return tanhf(v); }
+SPLASH_MSL_MATH(exp, expf)
+SPLASH_MSL_MATH(log, logf)
+SPLASH_MSL_MATH(rint, rintf)
+SPLASH_MSL_MATH(tanh, tanhf)
+} // namespace precise
+
+// SIMD groups.
+enum class mem_flags : uint { mem_none = 0, mem_device = 1, mem_threadgroup = 2 };
+inline mem_flags operator|(mem_flags a, mem_flags b) { return mem_flags(uint(a) | uint(b)); }
+enum memory_order : uint { memory_order_relaxed, memory_order_seq_cst };
+enum thread_scope : uint { thread_scope_device };
+inline void threadgroup_barrier(mem_flags) { __syncthreads(); }
+inline void simdgroup_barrier(mem_flags) { __syncwarp(); }
+inline void atomic_thread_fence(mem_flags, memory_order = memory_order_relaxed, thread_scope = thread_scope_device) {
+  __threadfence();
+}
+
+// A value of any type from another lane of the warp, a word at a time.
+template <class T> inline T msl_shuffle(T value, uint lane, uint mask) {
+  uint words[(sizeof(T) + 3) / 4] = {};
+  memcpy(words, &value, sizeof(T));
+  for (uint i = 0; i < (sizeof(T) + 3) / 4; ++i) words[i] = __shfl_sync(mask, words[i], int(lane));
+  memcpy(&value, words, sizeof(T));
+  return value;
+}
+inline uint msl_lane() { return threadIdx.x & 31; } // blocks of these kernels are one-dimensional where it matters
+template <class T> inline T simd_shuffle(T value, uint lane) { return msl_shuffle(value, lane, __activemask()); }
+template <class T> inline T simd_broadcast(T value, uint lane) { return msl_shuffle(value, lane, __activemask()); }
+template <class T> inline T simd_shuffle_xor(T value, uint mask) {
+  const uint lane = (threadIdx.x + blockDim.x * (threadIdx.y + blockDim.y * threadIdx.z)) & 31;
+  return msl_shuffle(value, lane ^ mask, __activemask());
+}
+// Every active lane's value combined, in lane order.
+template <class T, class Op> inline T msl_reduce(T value, Op op) {
+  const uint mask = __activemask();
+  if (mask == 0xFFFFFFFFu) {
+    for (uint step = 1; step < 32; step *= 2) value = op(value, simd_shuffle_xor(value, step));
+    return value;
+  }
+  T total = value;
+  bool first = true;
+  for (uint lane = 0; lane < 32; ++lane) {
+    if (!(mask >> lane & 1)) continue;
+    const T other = msl_shuffle(value, lane, mask);
+    total = first ? other : op(total, other);
+    first = false;
+  }
+  return total;
+}
+template <class T> inline T simd_sum(T value) { return msl_reduce(value, [](T a, T b) { return T(a + b); }); }
+inline float simd_max(float value) { return msl_reduce(value, [](float a, float b) { return fmaxf(a, b); }); }
+inline float simd_min(float value) { return msl_reduce(value, [](float a, float b) { return fminf(a, b); }); }
+inline uint simd_max(uint value) { return msl_reduce(value, [](uint a, uint b) { return a > b ? a : b; }); }
+inline uint simd_min(uint value) { return msl_reduce(value, [](uint a, uint b) { return a < b ? a : b; }); }
+inline bool simd_all(bool value) {
+  const uint mask = __activemask();
+  return __ballot_sync(mask, value) == mask;
+}
+inline bool simd_any(bool value) { return __ballot_sync(__activemask(), value) != 0; }
+template <class T> inline T simd_prefix_inclusive_sum(T value) {
+  const uint mask = __activemask();
+  const uint lane = (threadIdx.x + blockDim.x * (threadIdx.y + blockDim.y * threadIdx.z)) & 31;
+  T total = value;
+  for (uint other = 0; other < 31; ++other) {
+    const T theirs = msl_shuffle(value, other, mask);
+    if (other < lane && (mask >> other & 1)) total = T(total + theirs);
+  }
+  return total;
+}
+
+// An 8x8 matrix spread over a SIMD group, a lane holding M[fm][fn] and
+// M[fm][fn + 1] where Metal's lane map says (kernels/common/sgmatrix.h), and
+// d = a x b + c on such matrices, each lane gathering its row of a and its two
+// columns of b from the lanes that hold them.
+template <class T, int Rows, int Columns> struct simdgroup_matrix {
+  msl_vec2<T> elements;
+  msl_vec2<T> &thread_elements() { return elements; }
+};
+inline uint msl_lane_of(uint fm, uint fn) {
+  return (fm >> 2) << 4 | (fn >> 2) << 3 | (fm & 3) << 1 | (fn >> 1 & 1);
+}
+template <class TA, class TB>
+inline void simdgroup_multiply_accumulate(simdgroup_matrix<float, 8, 8> &d, const simdgroup_matrix<TA, 8, 8> &a,
+                                          const simdgroup_matrix<TB, 8, 8> &b,
+                                          const simdgroup_matrix<float, 8, 8> &c) {
+  const uint lane = (threadIdx.x + blockDim.x * (threadIdx.y + blockDim.y * threadIdx.z)) & 31;
+  const uint fm = ((lane >> 2) & 4) | ((lane >> 1) & 3), fn = (((lane >> 2) & 2) << 1) | ((lane & 1) << 1);
+  float first = c.elements.x, second = c.elements.y;
+  for (uint i = 0; i < 8; i += 2) {
+    const msl_vec2<TA> row = msl_shuffle(a.elements, msl_lane_of(fm, i), 0xFFFFFFFFu);
+    const msl_vec2<TB> upper = msl_shuffle(b.elements, msl_lane_of(i, fn), 0xFFFFFFFFu);
+    const msl_vec2<TB> lower = msl_shuffle(b.elements, msl_lane_of(i + 1, fn), 0xFFFFFFFFu);
+    first += float(row.x) * float(upper.x) + float(row.y) * float(lower.x);
+    second += float(row.x) * float(upper.y) + float(row.y) * float(lower.y);
+  }
+  d.elements = {first, second};
+}
+
+// Atomics on 32-bit words, relaxed.
+struct atomic_uint { uint value; };
+inline uint atomic_load_explicit(const atomic_uint *at, memory_order) {
+  return *static_cast<const volatile uint *>(&at->value);
+}
+inline void atomic_store_explicit(atomic_uint *at, uint value, memory_order) {
+  *static_cast<volatile uint *>(&at->value) = value;
+}
+inline uint atomic_fetch_add_explicit(atomic_uint *at, uint value, memory_order) {
+  return atomicAdd(&at->value, value);
+}
+
+// The tensor operations the attention kernels use (MetalPerformancePrimitives):
+// a two-dimensional tensor is a pointer with extents and strides, x its columns
+// and y its rows, and matmul2d's product is shared out among the threads of the
+// SIMD groups that run it, each keeping and computing its own elements.
+template <class I, int N> struct dextents { I extent[N]; };
+template <class I, int... E> struct extents {
+  I extent[sizeof...(E)] = {E...};
+};
+template <class T, int N> struct array { T value[N]; };
+
+template <class T> struct msl_tensor {
+  T *data;
+  int columns, rows;
+  long column_stride, row_stride;
+  template <class Extents>
+  msl_tensor(T *data, Extents size, array<int, 2> strides)
+      : data(data), columns(size.extent[0]), rows(size.extent[1]), column_stride(strides.value[0]),
+        row_stride(strides.value[1]) {}
+  msl_tensor(T *data, int columns, int rows, long column_stride, long row_stride)
+      : data(data), columns(columns), rows(rows), column_stride(column_stride), row_stride(row_stride) {}
+  template <int Columns, int Rows> msl_tensor slice(int column, int row) const {
+    return {data + column * column_stride + row * row_stride, Columns, Rows, column_stride, row_stride};
+  }
+  T &at(int column, int row) const { return data[column * column_stride + row * row_stride]; }
+};
+
+// A function, not a class template: `auto t = tensor(...)` in a template must
+// have a type that does not depend on it, for `t.slice<N, M>` to parse.
+template <class T, class Extents> inline msl_tensor<T> tensor(T *data, Extents size, array<int, 2> strides) {
+  return {data, size.extent[0], size.extent[1], strides.value[0], strides.value[1]};
+}
+
+} // namespace metal
+
+namespace mpp { namespace tensor_ops {
+
+struct matmul2d_descriptor {
+  enum class mode { multiply, multiply_accumulate };
+  int m, n, k;
+  bool transpose_left, transpose_right;
+  // Of a separate accumulator input, which these kernels never pass: they
+  // accumulate into the result itself.
+  bool transpose_accumulator;
+  mode operation;
+  constexpr matmul2d_descriptor(int m, int n, int k, bool transpose_left = false, bool transpose_right = false,
+                                bool transpose_accumulator = false, mode operation = mode::multiply)
+      : m(m), n(n), k(k), transpose_left(transpose_left), transpose_right(transpose_right),
+        transpose_accumulator(transpose_accumulator), operation(operation) {}
+};
+template <int Groups> struct execution_simdgroups { static constexpr int threads = 32 * Groups; };
+struct execution_simdgroup { static constexpr int threads = 32; };
+
+// A thread's elements of a Rows x Columns result: every Threads-th one.
+template <int Rows, int Columns, class T, int Threads> struct cooperative_tensor {
+  static constexpr int capacity = (Rows * Columns + Threads - 1) / Threads;
+  T value[capacity];
+  static int thread() {
+    return int((threadIdx.x + blockDim.x * (threadIdx.y + blockDim.y * threadIdx.z)) % Threads);
+  }
+  int element(int i) const { return i * Threads + thread(); }
+  int get_capacity() const { return capacity; }
+  bool is_valid_element(int i) const { return element(i) < Rows * Columns; }
+  metal::msl_uint2 get_multidimensional_index(int i) const {
+    return {uint(element(i) % Columns), uint(element(i) / Columns)};
+  }
+  T &operator[](int i) { return value[i]; }
+  template <class U> void store(const metal::msl_tensor<U> &to) const {
+    for (int i = 0; i < capacity; ++i)
+      if (is_valid_element(i)) to.at(element(i) % Columns, element(i) / Columns) = U(value[i]);
+  }
+};
+
+template <matmul2d_descriptor Descriptor, class Execution> struct matmul2d {
+  template <class Left, class Right, class T>
+  cooperative_tensor<Descriptor.m, Descriptor.n, T, Execution::threads> get_destination_cooperative_tensor() const {
+    return {};
+  }
+  template <class L, class R, class T>
+  void run(const metal::msl_tensor<L> &left, const metal::msl_tensor<R> &right,
+           cooperative_tensor<Descriptor.m, Descriptor.n, T, Execution::threads> &result) const {
+#pragma unroll
+    for (int i = 0; i < result.capacity; ++i) {
+      if (!result.is_valid_element(i)) continue;
+      const int row = result.element(i) / Descriptor.n, column = result.element(i) % Descriptor.n;
+      float sum = Descriptor.operation == matmul2d_descriptor::mode::multiply ? 0.0f : float(result[i]);
+      for (int k = 0; k < Descriptor.k; ++k)
+        sum += float(Descriptor.transpose_left ? left.at(row, k) : left.at(k, row)) *
+               float(Descriptor.transpose_right ? right.at(k, column) : right.at(column, k));
+      result[i] = T(sum);
+    }
+  }
+};
+
+}} // namespace mpp::tensor_ops
+using namespace mpp::tensor_ops;
+
+#define float2 msl_float2
+#define float3 msl_float3
+#define float4 msl_float4
+#define uint2 msl_uint2
+#define uint3 msl_uint3
+#define uint4 msl_uint4
+#define int2 msl_int2
+#define int4 msl_int4
+#define ushort2 msl_ushort2
+#define ushort3 msl_ushort3
+#define ushort4 msl_ushort4
+#define half2 msl_half2
+#define half4 msl_half4
+#define char2 msl_char2
+#define char4 msl_char4
+#define uchar2 msl_uchar2
+#define uchar4 msl_uchar4
+#define bool2 msl_bool2
+#define bool4 msl_bool4
+
+// Address spaces: CUDA pointers are generic. A `constant` variable of program
+// scope becomes a const device one, and the build rewrites a `threadgroup`
+// variable to a __shared__ one (runtime/cuda/generate_kernels.py).
+#define device
+#define thread
+#define constant const
+#define threadgroup
+#define kernel
+#define coherent(space)
+
+using namespace metal;

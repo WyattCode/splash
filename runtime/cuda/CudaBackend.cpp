@@ -764,7 +764,7 @@ CommandTicket MetalBackend::submitCommandPartsAsync(const Command &first,
       };
       Prepared &out = prepared.emplace_back();
       out.dispatch = &dispatch;
-      out.kernel = cuda::findKernel(name);
+      out.kernel = cuda::findKernel(name, dispatch.constants);
       if (!out.kernel) refuse("names no CUDA kernel");
       if (dispatch.indirectThreadgroups.buffer) refuse("is indirect, which the CUDA backend does not run yet");
       const DispatchSize &grid = dispatch.threadgroups, &block = dispatch.threadsPerThreadgroup;
@@ -777,6 +777,7 @@ CommandTicket MetalBackend::submitCommandPartsAsync(const Command &first,
       const std::span<const cuda::Slot> slots = out.kernel->slots;
       out.bindings.assign(slots.size(), nullptr);
       std::vector<bool> bound(slots.size(), false);
+      for (size_t i = 0; i < slots.size(); ++i) bound[i] = slots[i].kind == cuda::SlotKind::Unused;
       const auto slot = [&](uint32_t index, cuda::SlotKind kind) {
         if (index >= slots.size() || slots[index].kind != kind)
           refuse("binds what its kernel does not take at index " + std::to_string(index));
@@ -847,7 +848,7 @@ CommandTicket MetalBackend::submitCommandPartsAsync(const Command &first,
     };
     const cuda::Launch arguments{core.stream, dimensions(dispatch.threadgroups),
                                  dimensions(dispatch.threadsPerThreadgroup), bindings,
-                                 dispatch.constants};
+                                 dispatch.constants, one.kernel};
     check(one.kernel->launch(arguments), "kernel launch");
   };
 
@@ -924,7 +925,7 @@ CommandTicket MetalBackend::submitCommandPartsAsync(const Command &first,
 
 void MetalBackend::preparePipelines(std::span<const ComputeDispatch> dispatches) {
   for (const ComputeDispatch &dispatch : dispatches)
-    if (!cuda::findKernel(dispatch.pipelineName))
+    if (!cuda::findKernel(dispatch.pipelineName, dispatch.constants))
       throw MetalBackendError("dispatch '" + dispatch.pipelineName + "' names no CUDA kernel");
 }
 

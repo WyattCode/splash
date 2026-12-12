@@ -18,6 +18,7 @@ enum class SlotKind : uint8_t {
   Buffer, // a device pointer
   Bytes,  // a parameter struct of `bytes` bytes, passed by value
   Table,  // the device pointers of an address table (metal::AddressTable)
+  Unused, // an index the kernel takes nothing at
 };
 
 struct Slot {
@@ -29,6 +30,8 @@ constexpr Slot buffer() { return {SlotKind::Buffer, 0}; }
 template <class Params> constexpr Slot params() { return {SlotKind::Bytes, sizeof(Params)}; }
 constexpr Slot table() { return {SlotKind::Table, 0}; }
 
+struct Kernel;
+
 // One dispatch as its launcher reads it.
 struct Launch {
   cudaStream_t stream = nullptr;
@@ -38,6 +41,7 @@ struct Launch {
   // parameter struct, valid while the launcher runs.
   std::span<const void *const> bindings;
   std::span<const uint32_t> constants; // Metal's function constants
+  const Kernel *kernel = nullptr;      // the one being launched
 
   template <class T> T *pointer(size_t index) const {
     return static_cast<T *>(const_cast<void *>(bindings[index]));
@@ -53,10 +57,13 @@ struct Kernel {
   std::string_view name;
   std::span<const Slot> slots; // index 0 up
   Launcher launch = nullptr;
+  const void *data = nullptr; // the launcher's own
 };
 
-// Null for a name no kernel has.
-[[nodiscard]] const Kernel *findKernel(std::string_view name) noexcept;
+// The registered kernel `name`, or else the one compiled from the Metal sources
+// (cuda/MetalKernels.hpp) as `constants` specialize it. Null for a name no
+// kernel has; throws metal::MetalBackendError where it does not compile.
+[[nodiscard]] const Kernel *findKernel(std::string_view name, std::span<const uint32_t> constants = {});
 // Adds a kernel, such as a test's; its name and slots must outlive every
 // backend. Called before the first backend submits.
 void registerKernel(const Kernel &kernel);

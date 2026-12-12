@@ -64,7 +64,16 @@
     ```
   - 测试没覆盖的：GPU 出错（kernel 越界等）后的处理路径。
   - `dev/tools/check_architecture.py` 加了 `cuda` 层，并允许 `runtime/cuda/` 实现 `gpuAddress()`。
-- **还没开始**：P3 及以后。P3 开始前要先让 `ModelFactory`、`WeightImages`、`WeightStore`、`GgufPreparation` 在 Linux 上编过；`DeviceCapabilities` 和 kernel 选择策略按苹果 GPU 分级，CUDA 上要另外处理。
+- **P3 进行中（2026-12-13）**：Qwen3.8-27B 目标模型在 CUDA 上跑通了预填充，和 llama.cpp 参考结果一致。
+  - **结果**：4 个提示词（29 到 71 个词，中英文），最后一个位置 top-1 全部相同，KL 散度最大 0.0038 nats（标准是 ≤0.01）。每个提示词只比了一个位置。
+  - **kernel 不用改写**：`runtime/metal/kernels/*.metal` 原样编译。`runtime/cuda/generate_kernels.py` 在构建时生成入口，NVRTC 在首次使用时编译（缓存在 `~/.cache/splash/cuda`），`runtime/cuda/msl/metal_stdlib` 把用到的那部分 Metal 语言对应到 CUDA。原来手写的 `row_copy.cu` 删掉了。
+  - **性能还完全没做**：8x8 矩阵指令和 `matmul2d` 是逐元素模拟的。首次编译一个新提示词要几分钟，缓存之后 71 个词的预填充约 10 秒。P4 要把热点换成原生实现。
+  - **Linux 版的其他部分**：`GgufPreparation`、`ModelFactory`、`WeightImages`、`WeightStore` 加了 `#ifdef __APPLE__` 分支；另有 `model/ModelDescriptorLinux.cpp`（只认 Qwen3.8-27B 的 GGUF、不带视觉）、`model/SafetensorsCheckpointLinux.cpp`、`ane/Unavailable.cpp`。
+  - **模型目录**：`/root/models/qwen3.8-27b-root`（链接到 GGUF 和 `/root/models/dflash2-safetensors`；`config.json` 用 `install/gguf.py` 的 `model_config` 从 GGUF 推出，没有分词器）。
+  - **构建和运行**（`dev/cuda-spike/backend/`）：`cuda-backend-test`、`link-check`、`load-probe MODEL_ROOT`、`decode-probe MODEL_ROOT TOKENS.u32 OUTPUT_DIR END ROWS`。END 取 `manifest.tsv` 里的 prompt 长度、ROWS 取 1，就是只做预填充并写出最后一行 logits。
+  - **下一步**：`decode-probe` 用 ROWS > 1 跑解码周期（要 draft 的程序，还没试过），然后按 `compare_logits.cpp` 的标准比完整的一组位置。
+  - `DeviceCapabilities` 里苹果相关的字段现在是 0，引擎因此走老一代苹果芯片的 kernel 路径。
+- **还没开始**：P4、P5。
 
 ## 仓库状态
 
