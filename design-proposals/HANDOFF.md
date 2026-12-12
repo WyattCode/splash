@@ -1,6 +1,6 @@
 # 交接：Splash Windows / CUDA 版
 
-更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到装 Windows 11 的 RTX 5090 主机，在 WSL2 里开发。另有一台 Linux 机器，没有 5090。
+更新于 2026-12-13。从 AMD 780M 的 Windows 笔记本，换到装 Windows 11 的 RTX 5090 主机，在 WSL2 里开发。另有一台 Linux 机器，没有 5090。
 
 ## 已经定下的事
 
@@ -34,7 +34,8 @@
   - 要点：llama.cpp 开 DFlash2 在 4k 时是 181.6 tok/s，是不开时（76.3）的 2.38×；目标模型里 IQ4_XS 占比最大，原计划没预计到。
   - WSL 里的位置：仓库 `/root/src/splash`，llama.cpp `/root/src/llama.cpp`，模型 `/root/models`，测速脚本和原始数据 `/root/baseline`（还没提交进仓库）。
 - **参考 logits 已导出**（从 llama.cpp）：工具和 20 条提示词在 `dev/cuda-spike/`，结果在 5090 主机的 `/root/p0-reference/reference`。
-- **P0 还剩**：上游 issue。
+- **P0 完成（2026-12-13）**：上游 issue 已开，[incoai/splash#1191](https://github.com/incoai/splash/issues/1191)，问是否接受 CUDA 后端、后端接口用哪种做法、可移植的主机端编译要不要先单独合入、没有 Mac 时怎么检查 Metal 回归。还没有回复。
+- **上游已有相关工作**：同一位外部作者的 [#982](https://github.com/incoai/splash/issues/982)（分阶段支持 Linux，Vulkan 后端）和 PR [#1079](https://github.com/incoai/splash/pull/1079)（实现，和 `main` 有冲突）。到 2026-12-13 维护者两处都没回复。动手改后端接口之前先看这三处的进展。
 - **还没开始**：P1 及以后。引擎代码一行没改。
 
 ## 仓库状态
@@ -75,16 +76,15 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. 接着做 **P0** 剩下的一项（Linux 机器直接从 P1 开始）：
-   - 在上游开 issue，询问对后端抽象层和 CUDA 后端的态度。
+4. P0 已完成，两台机器都从 **P1** 开始。
 
 ## 还没定的事
 
 - 没有 Mac（2026-12-12 确认）：参考结果用 llama.cpp 的，Mac 版能否编译靠 fork 的 CI 检查。正确性之外，计划里“和 Mac 版比平均接受长度”这一条也没有数据来源了。
-- **上游 issue**：还没开，草稿也没写。
+- **上游的态度**：等 [#1191](https://github.com/incoai/splash/issues/1191) 的回复。如果上游不收 CUDA 后端，或者更想要 Vulkan，要重新决定是只在 fork 里做，还是参与 #1079。
 
 ## 给新机器上的 Claude 会话
 
-旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 剩下的上游 issue 开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
+旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（现在两台都从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
 
 每完成一个阶段，就更新本文件的"进度"和"还没定的事"两节，并推到 fork。
