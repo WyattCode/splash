@@ -214,7 +214,11 @@ View's Zoom In, ⌘+
 or ⌘=, Zoom Out, ⌘−, and Actual Size, ⌘0, draw the app at 80 to 125% of its
 size, kept for the next launch; the title bar and the toolbar's buttons stay the
 system's size, and the percentage shows over the window for two seconds, with
-buttons that change it.
+buttons that change it. Double-clicking the title bar's empty space follows
+the Mac's Desktop & Dock setting. Zoom and Fill expand the window to the
+available screen area and restore its previous frame on the next double
+click, without changing the size of text or entering full screen. The Mac
+still handles double-clicks on the window's resize edges and corners.
 Quitting stops what runs. A quit from ⌘Q, the menus or the Dock asks first
 if chats or drafts failed to save or if it would cut off requests the model is
 answering, a download or a program a terminal runs. A quit from a script,

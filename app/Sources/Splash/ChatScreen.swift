@@ -192,7 +192,7 @@ private struct ToolbarProbe: NSViewRepresentable {
 
     func updateNSView(_ probe: Probe, context: Context) { probe.report = report }
 
-    final class Probe: NSView {
+    final class Probe: NSView, Titlebar.Background {
         var report: @MainActor (TitlePlace) -> Void
         private var told: TitlePlace?
 

@@ -21,7 +21,7 @@ struct MainView: View {
         }
             .overlay(alignment: .topTrailing) { ZoomBadge().padding(12) }
             .frame(minWidth: leastWindowSize(on: screen).width, minHeight: leastWindowSize(on: screen).height)
-            .background { ScreenReader { screen = $0 } }
+            .background { MainWindow { screen = $0 } }
             .font(.appBody)
             // ⌘= zooms in as ⌘+ does, without Shift, as in a browser; the menu shows ⌘+ alone.
             .background {
@@ -252,8 +252,46 @@ func leastWindowSize(on room: CGSize?) -> CGSize {
     return CGSize(width: min(design.width, room.width), height: min(design.height, room.height - toolbarHeight))
 }
 
-/// Tells the room on its window's screen, as it comes into a window and as that changes.
-private struct ScreenReader: NSViewRepresentable {
+/// The main window's transparent toolbar extends over the content. Its flexible space and
+/// the padding before a chat title can take a double click without zooming the window.
+@MainActor
+enum Titlebar {
+    protocol Background {}
+    enum Action { case zoom, minimize, system }
+
+    static func action(_ preference: String?, legacyMinimize: Bool) -> Action {
+        switch preference {
+        case "Fill", "Maximize": .zoom
+        case "Minimize": .minimize
+        case nil: legacyMinimize ? .minimize : .zoom
+        default: .system
+        }
+    }
+
+    /// Leave single clicks, dragging, window buttons, toolbar controls and sheets to AppKit.
+    static func handles(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard event.type == .leftMouseDown, event.clickCount == 2, event.window === window,
+              event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty,
+              window.styleMask.contains(.resizable), !window.styleMask.contains(.fullScreen), !window.inLiveResize,
+              window.attachedSheet == nil, let toolbar = window.toolbar, toolbar.isVisible, !toolbar.customizationPaletteIsRunning,
+              let frame = window.contentView?.superview else { return false }
+        let point = event.locationInWindow
+        // AppKit hits the frame itself on resize edges and corners, including the parts
+        // beside the toolbar. Let it decide the border width for this window and screen.
+        guard point.y > window.contentLayoutRect.maxY, point.y < window.frame.height,
+              let hit = frame.hitTest(frame.convert(point, from: nil)),
+              hit !== frame, hit.mouseDownCanMoveWindow, !(hit is NSControl) else { return false }
+        // The title's measuring view is exposed only where there is no menu over it.
+        if hit is Background { return true }
+        for item in toolbar.visibleItems ?? [] {
+            if let view = item.view, view.convert(view.bounds, to: nil).contains(point) { return false }
+        }
+        return true
+    }
+}
+
+/// Tells the room on the main window's screen and handles its title bar while attached.
+private struct MainWindow: NSViewRepresentable {
     let report: @MainActor (CGSize?) -> Void
 
     func makeNSView(context: Context) -> Reader { Reader(report: report) }
@@ -262,6 +300,7 @@ private struct ScreenReader: NSViewRepresentable {
 
     final class Reader: NSView {
         var report: @MainActor (CGSize?) -> Void
+        private var monitor: Any?
 
         init(report: @escaping @MainActor (CGSize?) -> Void) {
             self.report = report
@@ -277,7 +316,21 @@ private struct ScreenReader: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
             tell()
+            guard let window else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak window] event in
+                guard let window, Titlebar.handles(event, in: window) else { return event }
+                let defaults = UserDefaults.standard
+                switch Titlebar.action(defaults.string(forKey: "AppleActionOnDoubleClick"),
+                                       legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick")) {
+                case .zoom: window.performZoom(nil)
+                case .minimize: window.performMiniaturize(nil)
+                case .system: return event
+                }
+                return nil
+            }
         }
 
         @objc private func tell() {

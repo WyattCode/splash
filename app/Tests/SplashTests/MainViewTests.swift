@@ -9,6 +9,84 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct MainViewTests {
+    @Test func titlebarFollowsDesktopAndDock() {
+        #expect(Titlebar.action("Fill", legacyMinimize: true) == .zoom)
+        #expect(Titlebar.action("Maximize", legacyMinimize: false) == .zoom)
+        #expect(Titlebar.action("Minimize", legacyMinimize: false) == .minimize)
+        #expect(Titlebar.action("None", legacyMinimize: true) == .system)
+        #expect(Titlebar.action("Unknown", legacyMinimize: false) == .system)
+        #expect(Titlebar.action(nil, legacyMinimize: true) == .minimize)
+        #expect(Titlebar.action(nil, legacyMinimize: false) == .zoom)
+    }
+
+    @Test func doubleClicksBelongToTheTitlebarOnlyInItsEmptySpace() async throws {
+        let fake = try FakeRuntime("splash-titlebar", launcher: "stepped_server")
+        defer { try? FileManager.default.removeItem(at: fake.root) }
+        let chat = Conversation(title: "Hello", messages: [ChatMessage(role: .user, text: "Hi")])
+        try JSONEncoder().encode(chat).write(to: fake.chats.appending(path: "\(chat.id).json"))
+        let state = fake.state()
+        defer { state.quit() }
+        await state.launch()
+        let window = await Snapshot.window(MainView().environment(state), size: CGSize(width: 1280, height: 800), appearance: .aqua)
+        defer { window.orderOut(nil) }
+        let y = (window.frame.height + window.contentLayoutRect.maxY) / 2
+        func handles(_ x: CGFloat, at height: CGFloat? = nil, count: Int = 2,
+                     flags: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .leftMouseDown) -> Bool {
+            let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: height ?? y),
+                                           modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                           clickCount: count, pressure: 1)!
+            return Titlebar.handles(event, in: window)
+        }
+        let middle = window.frame.width / 2
+        let right = window.frame.width - 1
+        let top = window.frame.height - 1
+        // A double click on an edge extends that side alone. Corners and the parts
+        // of both side edges beside the toolbar also belong to the window frame.
+        for x in [1, middle, right] {
+            #expect(!handles(x, at: top))
+            #expect(!handles(x, at: 1))
+        }
+        for x in [1, right] {
+            #expect(!handles(x))
+            #expect(!handles(x, at: window.frame.height / 2))
+        }
+        #expect(handles(middle))
+        #expect(!handles(middle, count: 1))
+        for flags in [NSEvent.ModifierFlags.control, .command, .option, .shift] {
+            #expect(!handles(middle, flags: flags))
+        }
+        #expect(!handles(middle, type: .leftMouseDragged))
+        #expect(!handles(middle, type: .rightMouseDown))
+        #expect(!handles(middle, at: window.contentLayoutRect.maxY - 1))
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let view = try #require(window.standardWindowButton(button))
+            let rect = view.convert(view.bounds, to: nil)
+            #expect(!handles(rect.midX, at: rect.midY))
+        }
+        let controls = try #require(window.toolbar?.visibleItems).compactMap(\.view)
+        #expect(controls.count >= 2)
+        for view in controls {
+            let rect = view.convert(view.bounds, to: nil)
+            #expect(!handles(rect.midX, at: rect.midY))
+        }
+        state.section = .chat
+        state.chats.selection = chat.id
+        // Let the main actor place the item, then let its menu fade in after the move.
+        // The toolbar reports the final frame while the menu is still invisible.
+        try await waitFor(window.toolbar?.visibleItems?.contains { item in
+            guard let view = item.view else { return false }
+            let rect = view.convert(view.bounds, to: nil)
+            return rect.minX < navigationWidth && rect.maxX > sidebarWidth + 30
+        } == true, "the chat title to reach the sidebar divider")
+        try await Task.sleep(for: .seconds(Motion.settleSeconds * 2 + 0.1))
+        #expect(handles(navigationWidth + 30))
+        #expect(!handles(sidebarWidth + 30))
+        #expect(handles(window.frame.width - 200))
+        #expect(!handles(navigationWidth + 30, at: top))
+        #expect(!handles(right))
+    }
+
     /// The sidebar shows or hides at launch as it did when the app last quit, as its own defaults
     /// keep it: another app's are not changed.
     @Test func theSidebarIsKeptFromOneLaunchToTheNext() {

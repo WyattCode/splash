@@ -14,6 +14,7 @@ struct SplashApp: App {
                 .tint(.splash)
         }
         .defaultSize(width: zoomed(1280), height: zoomed(800))
+        .windowIdealSize(.maximum)
         .commands { SplashCommands(state: state, updates: updates) }
 
         MenuBarExtra {
