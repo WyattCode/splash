@@ -7,8 +7,9 @@
 1. **Windows 版要在本地跑模型，目标显卡是 NVIDIA，首要支持 RTX 5090。** 不做"Windows 客户端连 Mac 上的引擎"，也不换成 llama.cpp 这类现成后端。也就是要给引擎加一个 CUDA 后端。
 2. **Windows 的界面用 Electron。** 终端抽屉用 xterm.js + node-pty（ConPTY）。聊天记录区复用现有的网页（`app/Sources/Splash/Transcript/`、`server/chat.html`）。Mac 端继续用 SwiftUI。界面放在验证通过之后再做。
 3. **不直接全面移植，先做一次限期验证（7–9 周，最多 10 周）。** 计划见 [cuda-spike-plan.md](cuda-spike-plan.md)，里面有成败标准、范围、P0–P5 各阶段和风险。
-4. **开发环境：5090 主机（Windows 11）上的 WSL2 Ubuntu 24.04。** 原生 Windows 编译放到验证之后。
-   另一台 Linux 机器没有 5090，可以用来做 P1：控制面只编译和跑 CPU 测试，不需要 GPU，可以和 5090 主机的环境搭建同时进行。
+4. **开发环境：5090 主机（Windows 11）上的 WSL2 Ubuntu 26.04**（2026-12-12 改用现成的 26.04，不另装 24.04）。原生 Windows 编译放到验证之后。
+   另一台 Linux 机器没有 5090，可以用来做 P1：控制面只编译和跑 CPU 测试，不需要 GPU，可以和 5090 主机的工作同时进行。
+5. **速度门槛：开 DFlash2 后，比 llama.cpp 开 DFlash2 快 ≥ 1.3×**（4k 时即 ≥ 236 tok/s）。量法和依据见计划第 1 节和 P0 结果。
 
 ## 结论依据（代码里查到的）
 
@@ -28,7 +29,11 @@
 ## 进度
 
 - **已完成**：可行性评估、验证计划、本交接文档。这些和 Mac 版 UI 方案都已推到 fork 的 `cuda-spike` 分支。
-- **还没开始**：P0。代码一行没改，上游 issue 也还没开。
+- **P0 部分完成（2026-12-12，5090 主机）**：环境装好，llama.cpp 基线测完（开和不开 DFlash2），量化类型清单拿到，速度门槛定下。数字见计划的“P0 结果”。
+  - 要点：llama.cpp 开 DFlash2 在 4k 时是 181.6 tok/s，是不开时（76.3）的 2.38×；目标模型里 IQ4_XS 占比最大，原计划没预计到。
+  - WSL 里的位置：仓库 `/root/src/splash`，llama.cpp `/root/src/llama.cpp`，模型 `/root/models`，测速脚本和原始数据 `/root/baseline`（还没提交进仓库）。
+- **P0 还剩**：参考 logits、上游 issue。
+- **还没开始**：P1 及以后。引擎代码一行没改。
 
 ## 仓库状态
 
@@ -49,13 +54,13 @@
 
 1. **Windows 端**：
    - 装最新的 NVIDIA 驱动（≥ 570），它同时给 WSL 提供 GPU。**WSL 里不要再装 Linux 版显卡驱动。**
-   - 用 `wsl --install -d Ubuntu-24.04` 装 WSL2。
+   - 用 WSL2 的 Ubuntu 26.04（5090 主机上已经装好）。
    - 在 `%UserProfile%\.wslconfig` 里调大 WSL 能用的内存（默认只有主机内存的一半）。模型约 17 GB，加上编译，至少给到 48 GB，例如 `[wsl2]` 下写 `memory=48GB`。
    - 装 Nsight Systems 和 Nsight Compute 的 Windows 版，用来看采集到的数据。
 2. **WSL 里**：
    - 运行 `nvidia-smi`，确认能看到 5090。
-   - CUDA Toolkit ≥ 12.8 要装 NVIDIA 提供的 **WSL-Ubuntu** 专用版本，它不带驱动。
-   - 再装 clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git。
+   - `apt install cuda-toolkit`（Ubuntu 官方源，13.1.1，不带驱动）。`nvcc` 在 `/usr/local/cuda/bin`，要自己加进 PATH。
+   - g++ 15.2、CMake 4.2.3、Ninja 1.13.2、Python 3.14.4、git 在 5090 主机上都已经有了。
 3. **clone 到 WSL 自己的 ext4 文件系统**（例如 `~/src/splash`），不要放在 `/mnt/c`。这样读文件快，也不会碰到换行符和可执行位的问题。git 保持 Linux 的默认设置；旧机器那份是 Windows 检出（`core.autocrlf=true`），不要直接拷过来用。那台 Linux 机器也用同样的命令 clone。
    ```sh
    git clone https://github.com/WyattCode/splash.git ~/src/splash
@@ -68,21 +73,17 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. 按计划开始 **P0**：
-   - 编译 llama.cpp（打开 CUDA），下载目标 GGUF；
-   - 测基线速度：上下文 4k / 16k / 64k；
-   - 读 GGUF 的文件头，列出用到的量化类型；
+4. 接着做 **P0** 剩下的两项（Linux 机器直接从 P1 开始）：
    - 准备参考 logits；
    - 在上游开 issue，询问对后端抽象层和 CUDA 后端的态度。
 
 ## 还没定的事
 
 - **有没有 Mac 能用。** 有的话，在 Mac 上跑 `make teacher-logits` 生成 Splash 自己的参考 logits，同时用它确认后端接口改完后 Mac 版还能编译。没有的话就拿 llama.cpp 做参考，并依靠 fork 的 CI 检查 Mac 构建。
-- **速度门槛**：暂定比 llama.cpp 不开推测解码快 1.5 倍，P0 拿到基线后再定，进入 P3 之前必须定死。
 - **上游 issue**：还没开，草稿也没写。
 
 ## 给新机器上的 Claude 会话
 
-旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
+旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 剩下的两项开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
 
 每完成一个阶段，就更新本文件的"进度"和"还没定的事"两节，并推到 fork。

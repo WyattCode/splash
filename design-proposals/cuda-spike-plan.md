@@ -8,20 +8,20 @@
 | 维度 | 通过 | 怎么量 |
 |---|---|---|
 | 正确性 | 固定的 20 条提示词，贪心解码 256 个 token：前 64 个 token 与参考实现完全一致；逐位置 top-1 一致率 ≥ 99%；KL 散度均值 ≤ 0.01 | 和参考 logits 对比（见 P0） |
-| 速度 | 单路解码（batch 1，上下文 4k）开 DFlash2 后，比 llama.cpp 不开推测解码快 **≥ 1.5×**，并且不慢于 llama.cpp 自带的推测解码 | 同一台 5090、同一个 GGUF、同一组提示词 |
+| 速度 | 单路解码（batch 1，上下文 4k）开 DFlash2 后，比 llama.cpp **开 DFlash2** 快 **≥ 1.3×**（按 P0 的数据即 ≥ 236 tok/s） | 同一台 5090、同一个 GGUF、同一份 draft 权重、同一组提示词（P0 的 4k 那 12 个请求，总生成 token 数 ÷ 总解码时间） |
 | draft 接受率 | 同一组提示词上，和 Mac 版的平均接受长度相差在 10% 以内 | 引擎自己的指标，Mac 版数据由上游或 Mac 机器提供 |
 | 维护成本 | 每周 rebase 一次上游，单次冲突处理 ≤ 半天 | 验证期间实际记录 |
 | 上游态度 | issue 有明确答复（愿意接受、不接受，或接受某种形式） | 见 P0 |
 
 速度这一项不通过，就不往下做。上游明确不接受，就把后续当成独立的分支产品来重新估算成本。
-1.5× 是我拍的初值，P0 拿到基线数据后可以再调，但必须在进入 P3 之前定死。
+速度门槛于 2026-12-12 拿到 P0 基线后定下。原来的门槛是“比 llama.cpp 不开推测解码快 1.5×”，但 llama.cpp 开 DFlash2 已经是不开时的 2.4×，原门槛什么都检验不了。对照版本固定为 llama.cpp `0528f5a`、`--spec-draft-n-max 7`。
 
 ## 2. 范围
 
 **只做：**
 - 目标模型 `unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`（约 17 GB，加上 KV cache 能整个放进 32 GB 显存），以及它的 draft `incoai/Qwen3.8-27B-DFlash2`（BF16 safetensors）。
 - 只做文本，单路、贪心解码优先；采样放在最后。
-- 开发环境用 5090 主机（Windows 11）上的 **WSL2 + Ubuntu 24.04**。另一台没有 5090 的 Linux 机器可以承担 P1。
+- 开发环境用 5090 主机（Windows 11）上的 **WSL2 + Ubuntu 26.04**。另一台没有 5090 的 Linux 机器可以承担 P1。
 
 **不做：** MoE（专家放在内存里、走 PCIe 往显存搬）、MLX/NVFP4、视觉、ANE、SSD 上的 KV 分层和持久化前缀缓存、多路批处理、原生 Windows 编译、App 界面。这些等通过验证后再估算。
 
@@ -34,9 +34,9 @@
   - NVIDIA 驱动 ≥ 570，它同时给 WSL 提供 GPU。WSL 里不装 Linux 版驱动。
   - 在 `.wslconfig` 里把 WSL 能用的内存调到至少 48 GB。
   - Nsight Systems 和 Nsight Compute 的 GUI 装在 Windows 端。
-- **WSL2 Ubuntu 24.04**：
-  - CUDA Toolkit ≥ 12.8（`sm_120`）要装 WSL-Ubuntu 专用版本；
-  - clang 18 或 g++ 13（C++20）、CMake ≥ 3.28、Ninja、Python 3.12。
+- **WSL2 Ubuntu 26.04**（5090 主机上实际装好的版本）：
+  - CUDA Toolkit 13.1.1，用 Ubuntu 官方源的 `apt install cuda-toolkit`，不带显卡驱动。`nvcc` 在 `/usr/local/cuda/bin`，默认不在 PATH 里；
+  - g++ 15.2（C++20）、CMake 4.2.3、Ninja 1.13.2、Python 3.14.4。没装 clang。
 - 模型和代码都放在 WSL 自己的 ext4 文件系统里，不要放 `/mnt/c`，否则读取会很慢。
 - **另一台 Linux 机器（没有 5090）**：装同样的编译工具链，专门做 P1 的 CPU 部分。
 - 分支：在 fork 上开 `cuda-spike`，每周 rebase 一次 `origin/main`，记录每次花了多久、冲突落在哪些文件。
@@ -54,6 +54,58 @@
 5. 在上游开 issue，询问对方对后端抽象层和 CUDA 后端的态度。
 
 **完成标志：** 基线数字、参考 logits、量化类型清单、issue 链接都拿到。到这里定死速度门槛。
+
+#### P0 结果（2026-12-12）
+
+第 1、2、4 步做完，第 3 步（参考 logits）和第 5 步（上游 issue）还没做。速度门槛已定。
+
+硬件和软件：RTX 5090（驱动 621.47，WSL2），llama.cpp `0528f5a`，全部层放在 GPU 上。
+
+**`llama-bench`（测试 token，不开推测解码，5 次平均）**
+
+| 上下文 | 解码 tok/s | prefill tok/s |
+|---|---|---|
+| 4k | 83.3 | 4333 |
+| 16k | 78.2 | 4064 |
+| 64k | 68.1 | 3124 |
+
+**真实提示词，开和不开 DFlash2**
+
+每种长度 12 个请求（改写代码、写新代码、对话各两个任务，思考模式开和关各一次），贪心解码，最多生成 256 个 token。draft 是 `incoai/Qwen3.8-27B-DFlash2-GGUF` 的 BF16，`--spec-draft-n-max 7`，其他推测解码参数没调。
+
+| 上下文 | 不开 draft tok/s | 开 DFlash2 tok/s | 倍数 |
+|---|---|---|---|
+| 4k | 76.3 | 181.6 | 2.38 |
+| 16k | 75.7 | 176.9 | 2.34 |
+| 64k | 64.2 | 151.0 | 2.35 |
+
+| 任务（三种长度合计） | 开 DFlash2 tok/s | 倍数 | 接受率 | 平均接受长度 |
+|---|---|---|---|---|
+| 改写代码 | 246.1 | 3.47 | 66% | 5.77 |
+| 写新代码 | 149.9 | 2.11 | 34% | 3.59 |
+| 对话 | 143.3 | 1.98 | 31% | 3.18 |
+| 全部 | 168.3 | 2.35 | 40% | 4.18 |
+
+- 开 draft 那组的第一个请求受启动预热影响，只有 51.5 tok/s，表里用单独重测的 225 tok/s 代替。以后测速要先发一个预热请求。
+- 36 对请求里，开和不开 draft 输出逐字相同的有 17 对，相同前缀长度占全文的中位数是 96%。
+- 开 draft、`-c 70000` 时显存占用约 29 GB（共 32.6 GB，含 Windows 自身占用）。
+
+**量化类型**（读 GGUF 文件头，元素数单位为十亿；另有 360 个不量化的 F32 小张量）
+
+| 类型 | 元素数 | 张量数 |
+|---|---|---|
+| IQ4_XS | 10.72 | 142 |
+| Q5_K | 7.61 | 142 |
+| Q4_K | 5.59 | 74 |
+| Q6_K | 2.20 | 28 |
+| IQ4_NL | 0.77 | 9 |
+| IQ3_S | 0.18 | 2 |
+| Q3_K | 0.18 | 2 |
+| Q8_0 | 0.08 | 107 |
+
+和预计不一样：IQ4_XS、IQ4_NL、IQ3_S、Q3_K 合计约占 43%，P3 第 2 步也要移植它们。
+
+脚本和原始数据在 5090 主机 WSL 的 `/root/baseline`，还没提交进仓库。
 
 ### P1 控制面在 Linux 上编译通过（约 1 周）
 
@@ -97,7 +149,7 @@
 | 顺序 | ops | 说明 |
 |---|---|---|
 | 1 | Embedding、Normalization、RoPE、RowCopy | 热身，用来定下翻译的写法 |
-| 2 | Linear GGUF（只做 P0 列出的量化类型） | 决定解码速度的关键。单路解码时是 GEMV，必须自己写 kernel，不能走 cuBLAS |
+| 2 | Linear GGUF（只做 P0 列出的量化类型，占比最大的是 IQ4_XS） | 决定解码速度的关键。单路解码时是 GEMV，必须自己写 kernel，不能走 cuBLAS |
 | 3 | ShortConvolution、GDN | 48 层线性注意力，`gdn.metal` 约 800 行 |
 | 4 | PagedAttention / DenseAttention、KvSlotFormat | 16 层全注意力，GQA，KV 用 Q8 分页存储 |
 | 5 | LogitFinish、Sampling（先只做贪心） | `sampling.metal` 有 2100 行，第一版只移植贪心解码 |
@@ -139,6 +191,7 @@ P0–P4 合计约 **7–9 周**（一个熟悉 CUDA 的人全职做）。超过 
 |---|---|
 | 上游变动快（近一个月 `runtime/` 有 55 个提交） | 每周 rebase 并记录成本，这本身就是 P5 的决策依据 |
 | GEMV 量化 kernel 调不到带宽上限，速度门槛过不去 | 参考 llama.cpp 的 CUDA mmvq 实现；P3 第 2 步完成后先单独测一次这个 kernel 的带宽利用率，太差就提前停 |
+| llama.cpp 已经支持 DFlash2，4k 时有 181.6 tok/s，要再快 1.3× 不容易 | 不开 draft 时按显存带宽估算上限约 110 tok/s，llama.cpp 已到 83。P3 第 5 步做完后先和它比一次单独解码，P4 再看接受率和 draft 的开销 |
 | 没有 Mac 版的参考结果，只能和 llama.cpp 比 | 两者数值路径不同，按位一致做不到，所以正确性标准用 top-1 一致率和 KL 散度，不要求逐位相同 |
 | host step 在独立显卡上同步开销大 | P4 用 Nsight 量化这个开销；必要时把这类 CPU 步骤挪到 GPU 上做，或者改用 CUDA Graph |
 | WSL2 和原生 Windows 性能有差别（kernel 启动和 CPU↔GPU 同步要多经过一层虚拟化） | 验证阶段只比相对值：llama.cpp 基线和 Splash 都在同一个 WSL 里测。原生 Windows 放到验证之后，到时单独再测一次 |
