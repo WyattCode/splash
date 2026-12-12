@@ -1,0 +1,36 @@
+# For the fork alone: ci.yml runs on Blacksmith's runners and not on this
+# branch, so this checks the CUDA spike's changes to shared sources on
+# GitHub's macOS runner.
+name: Fork macOS check
+
+on:
+  push:
+    branches: [cuda-spike]
+
+concurrency:
+  group: fork-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  engine-check:
+    name: CPU runtime and native builds
+    if: ${{ github.repository == 'WyattCode/splash' }}
+    # macOS 27 and Xcode 27, as ci.yml's runner has.
+    runs-on: xcode-27
+    # 3 cores here, where ci.yml's runner has 6.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the Metal toolchain
+        uses: ./.github/actions/metal-toolchain
+        with:
+          save: true
+      - name: Install Python 3.13
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install python@3.13
+      - name: Run the source checks and build production and every native test and tool
+        run: make -j"$(sysctl -n hw.ncpu)" check-source check-native-build PYTHON_CANDIDATES="$(brew --prefix python@3.13)/bin/python3.13"
+      - name: Run the CPU runtime checks
+        run: make check-native-cpu PYTHON_CANDIDATES="$(brew --prefix python@3.13)/bin/python3.13"
