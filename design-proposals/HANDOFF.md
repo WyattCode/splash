@@ -1,13 +1,14 @@
 # 交接：Splash Windows / CUDA 版
 
-更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到装 Linux 的 RTX 5090 主机。
+更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到装 Windows 11 的 RTX 5090 主机，在 WSL2 里开发。另有一台 Linux 机器，没有 5090。
 
 ## 已经定下的事
 
 1. **Windows 版要在本地跑模型，目标显卡是 NVIDIA，首要支持 RTX 5090。** 不做"Windows 客户端连 Mac 上的引擎"，也不换成 llama.cpp 这类现成后端。也就是要给引擎加一个 CUDA 后端。
 2. **Windows 的界面用 Electron。** 终端抽屉用 xterm.js + node-pty（ConPTY）。聊天记录区复用现有的网页（`app/Sources/Splash/Transcript/`、`server/chat.html`）。Mac 端继续用 SwiftUI。界面放在验证通过之后再做。
 3. **不直接全面移植，先做一次限期验证（7–9 周，最多 10 周）。** 计划见 [cuda-spike-plan.md](cuda-spike-plan.md)，里面有成败标准、范围、P0–P5 各阶段和风险。
-4. **开发环境：5090 主机上的原生 Linux（例如 Ubuntu 24.04）。** 机器只装了 Windows 时才退一步用 WSL2。原生 Windows 编译放到验证之后。
+4. **开发环境：5090 主机（Windows 11）上的 WSL2 Ubuntu 24.04。** 原生 Windows 编译放到验证之后。
+   另一台 Linux 机器没有 5090，可以用来做 P1：控制面只编译和跑 CPU 测试，不需要 GPU，可以和 5090 主机的环境搭建同时进行。
 
 ## 结论依据（代码里查到的）
 
@@ -33,10 +34,16 @@
 
 ## 新机器上的步骤
 
-1. 在 5090 主机的 Linux 上装好 NVIDIA 驱动（≥ 570，Blackwell 需要用开源内核模块版本），运行 `nvidia-smi`，确认能看到 5090。
-2. 安装 CUDA Toolkit ≥ 12.8、clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git，以及 Nsight Systems 和 Nsight Compute。
-3. clone 到 Linux 的本地磁盘（例如 `~/src/splash`），git 保持 Linux 默认设置。旧机器那份是 Windows 检出（`core.autocrlf=true`），不要直接拷过来用。
-   如果 5090 主机只装了 Windows，就改用 WSL2 Ubuntu 24.04：clone 到 WSL 的 ext4 里，不要放在 `/mnt/c`；Nsight 的 GUI 装在 Windows 端。
+1. **Windows 端**：
+   - 装最新的 NVIDIA 驱动（≥ 570），它同时给 WSL 提供 GPU。**WSL 里不要再装 Linux 版显卡驱动。**
+   - 用 `wsl --install -d Ubuntu-24.04` 装 WSL2。
+   - 在 `%UserProfile%\.wslconfig` 里调大 WSL 能用的内存（默认只有主机内存的一半）。模型约 17 GB，加上编译，至少给到 48 GB，例如 `[wsl2]` 下写 `memory=48GB`。
+   - 装 Nsight Systems 和 Nsight Compute 的 Windows 版，用来看采集到的数据。
+2. **WSL 里**：
+   - 运行 `nvidia-smi`，确认能看到 5090。
+   - CUDA Toolkit ≥ 12.8 要装 NVIDIA 提供的 **WSL-Ubuntu** 专用版本，它不带驱动。
+   - 再装 clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git。
+3. **clone 到 WSL 自己的 ext4 文件系统**（例如 `~/src/splash`），不要放在 `/mnt/c`。这样读文件快，也不会碰到换行符和可执行位的问题。git 保持 Linux 的默认设置；旧机器那份是 Windows 检出（`core.autocrlf=true`），不要直接拷过来用。那台 Linux 机器也用同样的命令 clone。
    ```sh
    git clone https://github.com/WyattCode/splash.git ~/src/splash
    cd ~/src/splash

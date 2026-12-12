@@ -21,7 +21,7 @@
 **只做：**
 - 目标模型 `unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`（约 17 GB，加上 KV cache 能整个放进 32 GB 显存），以及它的 draft `incoai/Qwen3.8-27B-DFlash2`（BF16 safetensors）。
 - 只做文本，单路、贪心解码优先；采样放在最后。
-- 开发环境用 5090 主机上的**原生 Linux**（例如 Ubuntu 24.04）。主机只装了 Windows 时才用 WSL2。
+- 开发环境用 5090 主机（Windows 11）上的 **WSL2 + Ubuntu 24.04**。另一台没有 5090 的 Linux 机器可以承担 P1。
 
 **不做：** MoE（专家放在内存里、走 PCIe 往显存搬）、MLX/NVFP4、视觉、ANE、SSD 上的 KV 分层和持久化前缀缓存、多路批处理、原生 Windows 编译、App 界面。这些等通过验证后再估算。
 
@@ -30,10 +30,15 @@
 ## 3. 环境
 
 - Windows 11，装 NVIDIA 驱动（≥ 570，支持 Blackwell）。
-- Linux（例如 Ubuntu 24.04）：NVIDIA 驱动 ≥ 570（开源内核模块版本）、CUDA Toolkit ≥ 12.8（`sm_120`）、clang 18 或 g++ 13（C++20）、CMake ≥ 3.28、Ninja、Python 3.12。
-- Nsight Systems 和 Nsight Compute，直接装在本机。
-- 模型放在本地 NVMe 上。
-- 只能用 WSL2 时：模型和代码放在 WSL 自己的 ext4 文件系统里，不要放 `/mnt/c`；Nsight 的 GUI 装在 Windows 端。
+- **Windows 11 端**：
+  - NVIDIA 驱动 ≥ 570，它同时给 WSL 提供 GPU。WSL 里不装 Linux 版驱动。
+  - 在 `.wslconfig` 里把 WSL 能用的内存调到至少 48 GB。
+  - Nsight Systems 和 Nsight Compute 的 GUI 装在 Windows 端。
+- **WSL2 Ubuntu 24.04**：
+  - CUDA Toolkit ≥ 12.8（`sm_120`）要装 WSL-Ubuntu 专用版本；
+  - clang 18 或 g++ 13（C++20）、CMake ≥ 3.28、Ninja、Python 3.12。
+- 模型和代码都放在 WSL 自己的 ext4 文件系统里，不要放 `/mnt/c`，否则读取会很慢。
+- **另一台 Linux 机器（没有 5090）**：装同样的编译工具链，专门做 P1 的 CPU 部分。
 - 分支：在 fork 上开 `cuda-spike`，每周 rebase 一次 `origin/main`，记录每次花了多久、冲突落在哪些文件。
 
 ## 4. 阶段
@@ -62,7 +67,7 @@
    - `FdTransport`：Linux 同样支持 `SCM_RIGHTS`，应该可以直接用。
 3. 让 `test-engine-cpu` 里的那批测试，以及 ASan/TSan 版本，在 Linux 上全部通过。
 
-**完成标志：** 控制面的 CPU 测试在 Linux 上全绿。这一步本身也是 Linux 版和 Windows 版都绕不开的工作。
+**完成标志：** 控制面的 CPU 测试在 Linux 机器上和 5090 主机的 WSL 里都全绿。这一步本身也是 Linux 版和 Windows 版都绕不开的工作。
 
 ### P2 抽出后端接口（1–2 周）
 
@@ -136,7 +141,7 @@ P0–P4 合计约 **7–9 周**（一个熟悉 CUDA 的人全职做）。超过 
 | GEMV 量化 kernel 调不到带宽上限，速度门槛过不去 | 参考 llama.cpp 的 CUDA mmvq 实现；P3 第 2 步完成后先单独测一次这个 kernel 的带宽利用率，太差就提前停 |
 | 没有 Mac 版的参考结果，只能和 llama.cpp 比 | 两者数值路径不同，按位一致做不到，所以正确性标准用 top-1 一致率和 KL 散度，不要求逐位相同 |
 | host step 在独立显卡上同步开销大 | P4 用 Nsight 量化这个开销；必要时把这类 CPU 步骤挪到 GPU 上做，或者改用 CUDA Graph |
-| Linux 和原生 Windows 性能有差别（显卡驱动模型不同，kernel 启动开销也不同） | 验证阶段只比相对值，基线和 Splash 在同一个系统上测。原生 Windows 放到验证之后，到时单独再测一次 |
+| WSL2 和原生 Windows 性能有差别（kernel 启动和 CPU↔GPU 同步要多经过一层虚拟化） | 验证阶段只比相对值：llama.cpp 基线和 Splash 都在同一个 WSL 里测。原生 Windows 放到验证之后，到时单独再测一次 |
 
 ## 7. 交付物
 
