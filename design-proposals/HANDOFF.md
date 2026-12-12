@@ -25,11 +25,24 @@
 - **最大的风险在上游**：`incoai/splash` 1704 个提交里有 1601 个出自同一位作者，最近一个月 `runtime/` 有 55 个提交，`CONTRIBUTING.md` 默认只支持 Mac。CUDA 后端如果只放在 fork 里，会和上游越分越远。
 - **第一个目标模型**：`unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`，draft 是 `incoai/Qwen3.8-27B-DFlash2`（BF16 safetensors，见 `install/families.py`）。模型结构是稠密 FFN，64 层里 48 层是 GDN，16 层是全注意力（`runtime/model/Qwen3_8.hpp`）。
 
-## 仓库状态（旧机器）
+## 进度
 
-- **remote**：`origin` 指向 `incoai/splash`（上游），`fork` 指向 `WyattCode/splash`。
-- **当前分支**：`ui/library-layout`，和 `fork/ui/library-layout` 同步，没有未推送的提交。
-- **本文件和 `cuda-spike-plan.md`**：已提交到 fork 的 `cuda-spike` 分支（以上游 `main` 的 `90755113` 为起点，）。同一分支上还有 `design-proposals/` 里的 Mac 版 UI 方案：`splash-*.html` 是可以直接打开的原型，由 `build.py` 用 `src/` 里的模板生成。
+- **已完成**：可行性评估、验证计划、本交接文档。这些和 Mac 版 UI 方案都已推到 fork 的 `cuda-spike` 分支。
+- **还没开始**：P0。代码一行没改，上游 issue 也还没开。
+
+## 仓库状态
+
+**fork 上的 `cuda-spike` 分支**（`WyattCode/splash`）
+- 以上游 `main` 的 `90755113` 为起点，后面只有文档提交，没有代码改动。
+- `design-proposals/` 里有三样东西：
+  - 本文件；
+  - `cuda-spike-plan.md`（验证计划）；
+  - Mac 版 UI 方案：`splash-*.html` 是可以直接打开的原型，由 `build.py` 用 `src/` 里的模板生成。
+- **从现在起以这个分支为准。** 旧机器上的 `design-proposals/` 只是本地副本，不要再在那边改。
+
+**旧机器（AMD 780M 笔记本）**
+- remote：`origin` 指向 `incoai/splash`（上游），`fork` 指向 `WyattCode/splash`。
+- 当前分支 `ui/library-layout`，和 `fork/ui/library-layout` 同步，没有未推送的提交。
 - `dev/tools/install.sh`、`install/completions/models`、`splash` 显示为已修改，但只是 Windows 检出把可执行位从 755 改成了 644，内容没变。不用带走，也不要提交。
 
 ## 新机器上的步骤
@@ -49,10 +62,12 @@
    cd ~/src/splash
    git remote add upstream https://github.com/incoai/splash.git
    git fetch upstream
-   git switch cuda-spike          # fork 上的分支，里面有这两份文档
-   git rebase upstream/main       # 跟上上游最新的 main
+   git switch cuda-spike          # fork 上的分支，里面有本文件、计划和 UI 方案
    ```
-   注意：新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
+   注意：
+   - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
+   - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
+   - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
 4. 按计划开始 **P0**：
    - 编译 llama.cpp（打开 CUDA），下载目标 GGUF；
    - 测基线速度：上下文 4k / 16k / 64k；
@@ -68,4 +83,6 @@
 
 ## 给新机器上的 Claude 会话
 
-旧机器上的 Claude 记忆不会跟着过去。开新会话时把本文件给它读，并说明"继续 CUDA 验证，从 P0 开始"。计划细节都在 `cuda-spike-plan.md` 里。
+旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P0 开始，Linux 机器从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
+
+每完成一个阶段，就更新本文件的"进度"和"还没定的事"两节，并推到 fork。
