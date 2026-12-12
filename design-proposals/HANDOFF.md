@@ -50,7 +50,21 @@
   - **GCC 和 Clang 的差别**：CMake 里关了几类 Clang 不报的警告；ASan 版另外关了 UBSan 的三项空指针检查，开着时 `constexpr` 代码编不过。
   - `ModelFactory`、`WeightImages`、`WeightStore`、`GgufPreparation` 这四个文件在 Linux 上还编不过（`sysctl`、`dispatch`、CommonCrypto、`__fp16`），P2/P3 要处理。`model/` 和 `ops/` 的其余 `.cpp` 已经能编译。
   - **Mac 版没有被改坏**（2026-12-13）：fork 上的 [Fork macOS check](https://github.com/WyattCode/splash/actions/runs/49018354112) 通过了 `check-source`、`check-native-build` 和 `check-native-cpu`。这套检查在 `.github/workflows/fork-macos.yml`，每次推送 `cuda-spike` 都会跑（GitHub 的 `xcode-27` 运行器，约 25 分钟）。它不包括 sanitizer 版、桌面 App 和 Python 测试。
-- **还没开始**：P2 及以后。
+- **P2 的完成标志已达成（2026-12-13，5090 主机）**：`ops::RowCopy` 经现有的 `CommandGraph` 在 RTX 5090 上跑通。
+  - **和计划不同：没有改名成 `gpu::`。** `runtime/cuda/CudaBackend.cpp` 直接实现 `runtime/metal/MetalBackend.hpp` 这套接口，编译时和 `MetalBackend.mm` 二选一，ops、model、engine 一行没改。用到这些名字的文件有近百个，上游改得很快，改名只会让 rebase 冲突。上游要中性名字的话，以后可以机械替换。
+  - **内存**：Shared 缓冲区是锁页的主机内存（GPU 经 PCIe 访问），所以 `contents()` 照常可用；Private 是显存。计划里对 `contents()` 的逐处分类没有做，哪些缓冲区必须搬进显存，留到 P4 按测量结果定。
+  - 事件步骤（host step、signal、wait）和完成回调用 `cudaLaunchHostFunc`。`SharedEvent` 是主机端计数器，不是 `cudaEvent`（CPU 没法触发 `cudaEvent`）。
+  - kernel 按 Metal 的 pipeline 名字登记在 `runtime/cuda/Kernels.cpp`，目前只有 `copy_rows_bf16`。
+  - 没实现：间接 dispatch（只有 MoE 用）、`wrapSharedMemory`（只有 ANE 用）、dispatch 性能分析。
+  - 测试在 `dev/cuda-spike/backend/`，需要 NVIDIA 显卡；fork 的 Mac 检查不编这些文件。在仓库根目录运行：
+    ```sh
+    cmake -S dev/cuda-spike/backend -B build/cuda-backend -G Ninja -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
+    cmake --build build/cuda-backend
+    ctest --test-dir build/cuda-backend --output-on-failure
+    ```
+  - 测试没覆盖的：GPU 出错（kernel 越界等）后的处理路径。
+  - `dev/tools/check_architecture.py` 加了 `cuda` 层，并允许 `runtime/cuda/` 实现 `gpuAddress()`。
+- **还没开始**：P3 及以后。P3 开始前要先让 `ModelFactory`、`WeightImages`、`WeightStore`、`GgufPreparation` 在 Linux 上编过；`DeviceCapabilities` 和 kernel 选择策略按苹果 GPU 分级，CUDA 上要另外处理。
 
 ## 仓库状态
 
@@ -90,7 +104,7 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. P0 已完成，P1 在 5090 主机上已通过。Linux 机器只差把上面“进度”里的三条命令跑一遍。
+4. P0 已完成，P1 和 P2 在 5090 主机上已通过。Linux 机器只差把上面 P1 的三条命令跑一遍；5090 主机下一步是 P3。
 
 ## 还没定的事
 
@@ -107,6 +121,6 @@
 
 ## 给新机器上的 Claude 会话
 
-旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（现在两台都从 P1 开始）。计划细节都在 `cuda-spike-plan.md` 里。
+旧机器上的 Claude 记忆不会跟着过去。开新会话时先把本文件给它读，再告诉它两件事：现在在哪台机器上（5090 主机的 WSL 还是 Linux 机器），以及从哪一步开始（5090 主机从 P3 开始，Linux 机器跑 P1 的测试）。计划细节都在 `cuda-spike-plan.md` 里。
 
 每完成一个阶段，就更新本文件的"进度"和"还没定的事"两节，并推到 fork。

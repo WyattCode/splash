@@ -156,6 +156,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("ops", ("runtime/ops/",), ("ane", "metal", "kernels", "shared")),
     ("ane", ("runtime/ane/",), ("metal", "shared")),
     ("metal", ("runtime/metal/",), ("kernels", "shared")),
+    # The CUDA form of the backend, against the same interface (runtime/metal).
+    ("cuda", ("runtime/cuda/",), ("metal", "kernels", "shared")),
     ("kernels", ("runtime/metal/kernels/", "runtime/metal/abi/"), ()),
     ("shared", ("runtime/*",), ()),
 )
@@ -1032,7 +1034,7 @@ def check() -> list[str]:
                 f"{name}: attaches a residency set to a queue or command buffer"
             )
         if (
-            not name.startswith("runtime/metal/")
+            not name.startswith(("runtime/metal/", "runtime/cuda/"))
             and name not in GPU_ADDRESS_WRITERS
             and GPU_ADDRESS.search(text)
         ):
