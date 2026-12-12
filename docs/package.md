@@ -172,7 +172,17 @@ models. A message attaches images and PDFs, a PDF shown by its name and pages,
 where the model takes them, and is held back where the limits `/v1/models`
 gives leave them out. Each chat keeps its own draft, the new chat too, kept in
 that folder's `Drafts.plist` a second after the typing pauses and as the app
-quits, so that the drafts come back as the app opens again; New Chat
+quits, so that the drafts come back as the app opens again. If Splash cannot
+read the drafts, it leaves the file and its attachments in place and suspends
+draft saves. A warning at the foot of the window offers Try Again to reread
+the file or save any chats or drafts that failed to write. If a recovered
+draft conflicts with a new one, back up the new draft and clear it before
+retrying. If deleting a chat fails, Try Again retries the deletion and the
+attachments stay in place until it succeeds. Splash reclaims attachments
+that may still belong to a saved draft or another chat on a later launch
+once it can read all chats and drafts and verify the files are unused.
+
+New Chat
 takes along a draft the open chat's context cannot hold, or whose attachments
 the limits leave out only with the chat's earlier ones, which each message
 sends again, as the composer says to start a new chat for it, unless the new
@@ -182,6 +192,9 @@ it does by starting its response: until then the chat's file and its place in
 the list stay as they were, and a new chat is no conversation yet, listed,
 written and opened only once the server has taken its first message, which
 stays in the new chat's composer meanwhile as it was sent, Stop in Send's place.
+While it waits, the prompt suggestions are disabled even for attachments
+alone. Once the server accepts the message, the list switches to All Chats
+if the new chat is still open.
 A message the server refuses, that never reaches it or that is stopped before
 it is taken changes no chat, and is in its chat's draft again, or still, with
 why unless it was stopped, never joined to another chat's, its chat open again
@@ -203,8 +216,9 @@ size, kept for the next launch; the title bar and the toolbar's buttons stay the
 system's size, and the percentage shows over the window for two seconds, with
 buttons that change it.
 Quitting stops what runs. A quit from ⌘Q, the menus or the Dock asks first
-where it would cut off requests the model is answering, a download or a program
-a terminal runs; one from a script, the system as it logs out, a signal or an
+if chats or drafts failed to save or if it would cut off requests the model is
+answering, a download or a program a terminal runs. A quit from a script,
+the system as it logs out, a signal or an
 update quits at once. Its icon is `app/AppIcon.icon`, an Icon Composer document
 `actool` compiles, which needs the full Xcode; its mark, three arcs of water
 springing from a rippled surface, is the menu bar's too (`SplashMark`), and the

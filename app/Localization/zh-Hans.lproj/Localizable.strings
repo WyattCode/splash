@@ -72,6 +72,11 @@
 "Collapsed" = "已折叠";
 
 /* The sidebar and the chat list */
+"Splash couldn’t read your drafts. New drafts won’t be saved. %@" = "Splash 无法读取草稿，新草稿暂时无法保存。%@";
+"A saved draft conflicts with a new one. Copy and clear the new draft, then try again." = "已有草稿与新草稿冲突。请先备份并清空新草稿，然后重试。";
+"The drafts file contains an invalid or duplicate chat ID." = "草稿文件中的聊天标识无效或重复。";
+"Some chats or drafts couldn’t be saved. %@" = "部分对话或草稿未能保存。%@";
+"Some chats or drafts couldn’t be saved. Quitting will discard unsaved changes." = "部分对话或草稿未能保存。退出将丢失未保存的更改。";
 "Library" = "资料库";
 "Models" = "模型";
 "All Chats" = "全部对话";

@@ -66,10 +66,47 @@ struct SidebarTests {
     @Test func aSuggestionNeverWritesOverWords() {
         let (state, folder) = AppState.forTests()
         defer { try? FileManager.default.removeItem(at: folder) }
-        state.draft.suggest("Plan a week in Kyoto.")
+        state.suggest("Plan a week in Kyoto.")
         #expect(state.draft.text == "Plan a week in Kyoto.")
-        state.draft.suggest("Explain what this Swift code does.")
+        state.suggest("Explain what this Swift code does.")
         #expect(state.draft.text == "Plan a week in Kyoto.")
+    }
+
+    @Test func anAttachmentAloneHoldsTheDraftAndOnlyAnAcceptedChatChangesTheFilter() async throws {
+        let fake = try FakeRuntime("splash-first-attachment", launcher: "chat_server")
+        defer { try? FileManager.default.removeItem(at: fake.root) }
+        let state = try await ChatScreenTests.chatting(fake)
+        defer { state.quit() }
+        state.chatFilter = .pinned
+        state.draft.attach([DraftTests.image])
+        try await waitFor(state.draft.attachments.count == 1)
+        let refuse = fake.root.appending(path: "refuse")
+        try Data().write(to: refuse)
+        state.sendDraft()
+        #expect(state.chats.sendingFirstMessage && !state.canSuggest)
+        state.suggest("Plan a week in Kyoto.")
+        #expect(state.draft.text.isEmpty)
+        try await waitFor(state.chats.streaming == nil)
+        #expect(state.chatFilter == .pinned && state.draft.attachments.count == 1 && state.canSuggest)
+        try FileManager.default.removeItem(at: refuse)
+        state.sendDraft()
+        #expect(state.chatFilter == .pinned)
+        try await waitFor(state.chats.selection != nil)
+        #expect(state.chatFilter == .all && state.draft.isEmpty)
+    }
+
+    @Test func aNewChatAcceptedInTheBackgroundLeavesThePinnedChatOpen() async throws {
+        let fake = try FakeRuntime("splash-first-background", launcher: "chat_server")
+        defer { try? FileManager.default.removeItem(at: fake.root) }
+        let state = try await ChatScreenTests.chatting(fake)
+        defer { state.quit() }
+        let pinned = try #require(state.chats.conversations.first(where: ChatFilter.pinned.holds))
+        state.draft.text = "A question"
+        state.sendDraft()
+        state.chatFilter = .pinned
+        state.chats.selection = pinned.id
+        try await waitFor(state.chats.streaming == nil)
+        #expect(state.chats.selection == pinned.id && state.chatFilter == .pinned)
     }
 
     /// A start while a server runs would end it, as one that is recovering.

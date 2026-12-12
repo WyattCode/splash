@@ -8,6 +8,65 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ChatStoreTests {
+    @Test func failedDeletionKeepsTheChatAndAttachmentUntilRetry() throws {
+        let folder = DraftTests.folder()
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: folder) }
+        let data = Data([1])
+        let image = Splash.Attachment.image(data)
+        try #require(image.write(data, in: folder.appending(path: "Attachments")))
+        let chat = Conversation(messages: [ChatMessage(role: .user, text: "Hi", attachments: [image])])
+        let json = folder.appending(path: "\(chat.id).json")
+        try JSONEncoder().encode(chat).write(to: json)
+        let store = ChatStore(folder: folder)
+        let file = store.attachments.appending(path: image.file)
+        store.adoptFiles(keeping: [])
+        store.flush()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        store.rename(chat.id, to: "New title")
+        store.delete([chat.id])
+        store.flush()
+        #expect(store.saveProblem != nil)
+        #expect(manager.fileExists(atPath: json.path) && manager.fileExists(atPath: file.path))
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        store.retrySaving()
+        store.flush()
+        #expect(store.saveProblem == nil && ChatStore(folder: folder).conversations.isEmpty)
+        #expect(!manager.fileExists(atPath: file.path))
+    }
+
+    @Test func failedWritesRetryTheLatestChatAndNeverBringBackDeletedChats() async throws {
+        let folder = DraftTests.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (first, second, other) = (UUID(), UUID(), UUID())
+        try DraftTests.write([first, second, other], in: folder)
+        let state = AppState.forTests(in: folder)
+        let store = state.chats
+        let manager = FileManager.default
+        func file(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).json") }
+        for id in [first, second] {
+            try manager.removeItem(at: file(id))
+            try manager.createDirectory(at: file(id), withIntermediateDirectories: false)
+            store.rename(id, to: "Changed")
+        }
+        try await waitFor(store.saveProblem != nil, "the save warning")
+        store.rename(first, to: "Latest")
+        store.rename(other, to: "Saved")
+        state.flushChats()
+        #expect(state.quitCost.unsaved)
+        store.delete([second])
+        store.flush()
+        #expect(store.saveProblem != nil)
+        try manager.removeItem(at: file(first))
+        store.retrySaving()
+        try await waitFor(store.saveProblem == nil, "the warning to clear")
+        #expect(!state.quitCost.unsaved)
+        let reopened = ChatStore(folder: folder)
+        #expect(Set(reopened.conversations.map(\.title)) == ["Latest", "Saved"])
+        #expect(!manager.fileExists(atPath: file(second).path))
+    }
+
     /// A chat this app writes, the 1.6.0 app reads, which requires every message's images: an
     /// empty list, once they are files of their own.
     @Test func the160AppReadsTheChatsThisOneWrites() throws {

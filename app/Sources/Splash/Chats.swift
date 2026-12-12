@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// A message of a conversation, as the app keeps it.
 struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
@@ -183,6 +184,17 @@ final class ChatStore {
     /// a conversation with images takes milliseconds to encode and write, which a send and a
     /// reply's end would otherwise wait for.
     private let files = DispatchQueue(label: "ChatStore.files", qos: .utility)
+    /// The latest write for each chat wins. The file queue records its result before the main
+    /// actor is notified, so even a quit waiting in flush() sees the last failure.
+    private struct FileFailure: Sendable {
+        let message: String
+        /// A failed deletion is retried as a deletion, even after its chat has left the list.
+        let removing: [URL]?
+    }
+    private nonisolated let failures = Mutex<[UUID: FileFailure]>([:])
+    /// Only launch can tell that a file shared by two chats or a recovered draft is unused.
+    @ObservationIgnored private var protectedFiles: Set<String>?
+    private(set) var saveProblem: String?
     /// Whether every conversation's file could be read, so that `conversations` is every chat
     /// kept, and `adoptFiles` knows each file a conversation names.
     @ObservationIgnored private(set) var readAll = false
@@ -191,7 +203,15 @@ final class ChatStore {
         self.folder = folder
         attachments = folder.appending(path: "Attachments")
         drafts = folder.appending(path: "Drafts.plist")
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            files = []
+        } catch {
+            // An unreadable directory may still hold chats with drafts and attachments.
+            return
+        }
         let kept = files.filter { $0.pathExtension == "json" }
         let read = kept.compactMap { try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: $0)) }
         conversations = read.map(Self.interrupted).sorted { $0.updated > $1.updated }
@@ -206,15 +226,21 @@ final class ChatStore {
     /// launches, before a draft attaches anything new (`AppState.launch`), once it is the one
     /// Splash that runs, from where it can: a copy that gives way or one on the disk image leaves
     /// the chats as the app that goes on running reads them.
-    func adoptFiles(keeping drafted: Set<String>) {
+    func adoptFiles(keeping drafted: Set<String>?) {
+        protectedFiles = nil
         for index in conversations.indices where conversations[index].messages.contains(where: { !$0.images.isEmpty }) {
             conversations[index] = Self.movingImages(of: conversations[index], to: attachments)
             write(conversations[index])
         }
-        guard readAll else { return }
-        let named = Set(conversations.flatMap(\.attachmentFiles)).union(drafted)
+        guard readAll, let drafted else { return }
+        var named = drafted
+        var shared = drafted
+        for file in conversations.flatMap(\.attachmentFiles) where !named.insert(file).inserted {
+            shared.insert(file)
+        }
+        protectedFiles = shared
         let attachments = attachments
-        files.async {
+        files.async { [named] in
             let stray = ((try? FileManager.default.contentsOfDirectory(at: attachments, includingPropertiesForKeys: nil)) ?? [])
                 .filter { !named.contains($0.lastPathComponent) }
             stray.forEach { try? FileManager.default.removeItem(at: $0) }
@@ -268,15 +294,33 @@ final class ChatStore {
 
     /// Deletes the conversations of `ids` it holds, and their files, stopping a reply that streams
     /// in one; the open one deleted, a new chat opens.
-    func delete(_ ids: Set<UUID>) {
+    func delete(_ ids: Set<UUID>, keeping drafted: Set<String> = []) {
         if let streaming, ids.contains(streaming) { stop() }
         for id in ids { titling.removeValue(forKey: id)?.cancel() }
         let deleted = conversations.filter { ids.contains($0.id) }
-        let removed = deleted.map { file($0.id) }
-            + deleted.flatMap(\.attachmentFiles).map { attachments.appending(path: $0) }
         conversations.removeAll { ids.contains($0.id) }
-        files.async { removed.forEach { try? FileManager.default.removeItem(at: $0) } }
+        for chat in deleted {
+            let owned = chat.attachmentFiles.filter { protectedFiles?.contains($0) == false && !drafted.contains($0) }
+            remove(chat.id, attachments: owned.map { attachments.appending(path: $0) })
+        }
         if let selection, ids.contains(selection) { self.selection = nil }
+    }
+
+    private func remove(_ id: UUID, attachments: [URL]) {
+        let url = file(id)
+        files.async { [self] in
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch CocoaError.fileNoSuchFile {
+                // A chat whose first write failed has no file to remove.
+            } catch {
+                recordWrite(id, problem: error.localizedDescription, removing: attachments)
+                return
+            }
+            // Only now are the attachments orphans. Launch also collects any left behind.
+            for file in attachments { try? FileManager.default.removeItem(at: file) }
+            recordWrite(id, problem: nil)
+        }
     }
 
     /// Renames conversation `id` `title`, trimmed; a name of nothing leaves it as it was.
@@ -517,15 +561,43 @@ final class ChatStore {
 
     private func write(_ conversation: Conversation) {
         let (folder, file) = (folder, file(conversation.id))
-        files.async {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? JSONEncoder().encode(conversation).write(to: file, options: .atomic)
+        files.async { [self] in
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try JSONEncoder().encode(conversation).write(to: file, options: .atomic)
+                recordWrite(conversation.id, problem: nil)
+            } catch {
+                recordWrite(conversation.id, problem: error.localizedDescription)
+            }
         }
     }
 
-    /// Returns once every change made so far is on disk, as the app quits.
+    private nonisolated func recordWrite(_ id: UUID, problem: String?, removing: [URL]? = nil) {
+        let changed = failures.withLock { failures in
+            let previous = failures[id]?.message
+            failures[id] = problem.map { FileFailure(message: $0, removing: removing) }
+            return previous != problem
+        }
+        if changed { DispatchQueue.main.async { self.updateSaveProblem() } }
+    }
+
+    private func updateSaveProblem() {
+        saveProblem = failures.withLock { $0.values.first?.message }
+    }
+
+    /// Retry pending deletions and write only the latest contents of chats still present.
+    func retrySaving() {
+        let failed = failures.withLock { $0 }
+        for (id, failure) in failed {
+            if let files = failure.removing { remove(id, attachments: files) }
+        }
+        for chat in conversations where failed[chat.id] != nil { write(chat) }
+    }
+
+    /// Waits for all changes so far and reports any that could not be saved.
     func flush() {
         files.sync {}
+        updateSaveProblem()
     }
 
     private func file(_ id: UUID) -> URL {

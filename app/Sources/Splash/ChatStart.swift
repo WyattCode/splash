@@ -105,8 +105,7 @@ private struct Ideas: View {
         HStack(alignment: .top, spacing: zoomed(16)) {
             ForEach(ideas, id: \.title) { idea in
                 Button {
-                    state.draft.suggest(idea.prompt)
-                    state.draft.focus()
+                    state.suggest(idea.prompt)
                 } label: {
                     VStack(alignment: .leading, spacing: zoomed(5)) {
                         Text(idea.title).font(.appCallout.weight(.semibold))
@@ -121,7 +120,7 @@ private struct Ideas: View {
                 .overlay { RoundedRectangle(cornerRadius: zoomed(16)).strokeBorder(.separator) }
             }
         }
-        .disabled(!state.draft.text.isEmpty)
+        .disabled(!state.canSuggest)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: zoomed(726))
     }
@@ -167,11 +166,12 @@ extension AppState {
     /// The model the Chat offers to start: the one picked, while no server runs, so that the start
     /// ends none, as it would one that is recovering or stopping.
     var chatStarts: String? { server.running ? nil : selection.flatMap { canStart($0) ? $0 : nil } }
-}
+    /// A first message of attachments alone has no text, but still owns the draft until accepted.
+    var canSuggest: Bool { !chats.sendingFirstMessage && draft.text.isEmpty }
 
-extension Draft {
-    /// Puts `prompt` in the composer, unless words are there, which it would write over.
     func suggest(_ prompt: String) {
-        if text.isEmpty { text = prompt }
+        guard canSuggest else { return }
+        draft.text = prompt
+        draft.focus()
     }
 }

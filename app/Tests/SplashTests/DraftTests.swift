@@ -30,6 +30,57 @@ struct DraftTests {
         return image
     }()
 
+    @Test func invalidOrDuplicateDraftKeysKeepTheOriginalFileAndAttachments() throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ChatStore(folder: folder)
+        let data = Data([1])
+        let image = Splash.Attachment.image(data)
+        try #require(image.write(data, in: store.attachments))
+        struct Saved: Codable { let text: String; let attachments: [Splash.Attachment] }
+        let id = "ABCDEF00-0000-0000-0000-000000000000"
+        for (first, second) in [("new", "invalid"), (id, id.lowercased())] {
+            let original = try PropertyListEncoder().encode([first: Saved(text: "A", attachments: [image]),
+                                                            second: Saved(text: "B", attachments: [])])
+            try original.write(to: store.drafts)
+            let draft = Draft(files: store.attachments, kept: store.drafts) { nil }
+            store.adoptFiles(keeping: draft.attachmentFiles)
+            store.flush()
+            draft.retrySaving()
+            #expect(draft.readProblem != nil && draft.attachmentFiles == nil)
+            #expect(try Data(contentsOf: store.drafts) == original)
+            #expect(try Data(contentsOf: store.attachments.appending(path: image.file)) == data)
+        }
+    }
+
+    @Test func restoredDraftAndSentChatCanShareAnAttachment() async throws {
+        let folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ChatStore(folder: folder)
+        let draft = Draft(files: store.attachments, kept: store.drafts) { nil }
+        draft.attach([Self.image])
+        try await waitFor(draft.attachments.count == 1)
+        draft.save()
+        let image = try #require(draft.attachments.first)
+        let file = store.attachments.appending(path: image.file)
+        let chat = Conversation(messages: [ChatMessage(role: .user, text: "Hi", attachments: [image])])
+        try JSONEncoder().encode(chat).write(to: folder.appending(path: "\(chat.id).json"))
+        let next = ChatStore(folder: folder)
+        let reopened = Draft(files: next.attachments, kept: next.drafts) { nil }
+        next.adoptFiles(keeping: reopened.attachmentFiles)
+        next.flush()
+        reopened.remove(at: 0)
+        reopened.save()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        next.delete([chat.id])
+        next.flush()
+        let last = ChatStore(folder: folder)
+        last.adoptFiles(keeping: [])
+        last.flush()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test func draftsComeBackAsTheAppOpensAgain() async throws {
         let (a, b) = (UUID(), UUID())
         let folder = Self.folder()
@@ -90,6 +141,57 @@ struct DraftTests {
         draft.text = ""
         draft.save()
         #expect(Draft(files: store.attachments, kept: store.drafts) { nil }.text.isEmpty)
+    }
+
+    /// A draft file we can't decode still owns its attachments. Even a save at quit must leave
+    /// the file intact. Restoring it and retrying recovers the draft without a relaunch.
+    @Test func unreadableDraftsKeepTheirFilesAndCanBeRecovered() async throws {
+        let fake = try FakeRuntime("splash-drafts-recover", launcher: "stepped_server")
+        defer { try? FileManager.default.removeItem(at: fake.root) }
+        let store = ChatStore(folder: fake.chats)
+        let original = Draft(files: store.attachments, kept: store.drafts) { nil }
+        original.text = "Original"
+        original.attach([Self.image])
+        try await waitFor(original.attachments.count == 1)
+        original.save()
+        let image = store.attachments.appending(path: try #require(original.attachments.first).file)
+        let saved = try Data(contentsOf: store.drafts)
+        let unreadable = Data("unknown format".utf8)
+        try unreadable.write(to: store.drafts)
+
+        let state = fake.state()
+        defer { state.quit() }
+        await state.launch()
+        state.flushChats()
+        #expect(state.draft.readProblem != nil && !state.quitCost.unsaved)
+        #expect(FileManager.default.fileExists(atPath: image.path))
+        state.draft.text = "New"
+        state.flushChats()
+        #expect(state.quitCost.unsaved)
+        #expect(try Data(contentsOf: store.drafts) == unreadable)
+        try saved.write(to: store.drafts)
+        state.draft.retrySaving()
+        #expect(state.draft.text == "New" && state.draft.readProblem != nil)
+        #expect(try Data(contentsOf: store.drafts) == saved)
+        state.draft.text = ""
+        state.draft.retrySaving()
+        #expect(state.draft.readProblem == nil && !state.quitCost.unsaved)
+        #expect(state.draft.text == "Original" && state.draft.thumbnails.count == 1)
+    }
+
+    @Test func aDraftWriteFailureWarnsAtQuitAndRetriesTheLatestText() throws {
+        let (state, folder) = AppState.forTests()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = state.chats.drafts
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        state.draft.text = "New"
+        state.flushChats()
+        #expect(state.draft.saveProblem != nil && state.quitCost.message != nil)
+        state.draft.text = "Edited"
+        try FileManager.default.removeItem(at: file)
+        state.draft.retrySaving()
+        #expect(state.draft.saveProblem == nil && state.quitCost.message == nil)
+        #expect(Draft(files: state.chats.attachments, kept: file) { nil }.text == "Edited")
     }
 
     /// The app's launch keeps the drafts of the chats it has, and forgets one whose chat another

@@ -194,14 +194,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The chats' files written before the app ends, a reply stopped as it quit among them, the
     /// drafts, and an API key typed into the Keychain.
     func applicationWillTerminate(_ notification: Notification) {
-        state.draft.save()
-        state.chats.flush()
+        state.flushChats()
         state.keepKey()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let state = state
-        if asksFirst, let message = state.quitCost.message {
+        let ask = asksFirst
+        if ask { state.flushChats() }
+        if ask, let message = state.quitCost.message {
             question.ask(message) { [weak self] in
                 self?.quitsAtOnce = true
                 NSApp.terminate(nil)

@@ -20,6 +20,7 @@ struct ServerView: View {
 
     var body: some View {
         let card = !state.installed.isEmpty || state.server.running
+        let minimumHeight = zoomed(440)
         GroupedPage(column: column) {
             if card && short { ServerHero() }
             ServerSections(advanced: advanced)
@@ -35,7 +36,7 @@ struct ServerView: View {
             }
         }
         // The card, some 220 points, and as much again for the page under it.
-        .onGeometryChange(for: Bool.self) { $0.size.height < zoomed(440) } action: { short = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.height < minimumHeight } action: { short = $0 }
         // Past the toolbar's buttons at the window's start where the sidebar is hidden.
         .toolbarTitle(leading: state.showsSidebar ? zoomed(18) : 128) {
             Text("Models").font(.appHeadline).accessibilityAddTraits(.isHeader)
@@ -945,6 +946,7 @@ private struct ModelActions: View {
 /// The suggested models this Mac can run and has not, a card each, two to a line.
 struct Suggestions: View {
     @Environment(AppState.self) private var state
+    @Environment(\.pageEnd) private var pageEnd
     let variants: [Catalog.Variant]
     /// The one recommended.
     let best: Catalog.Variant?
@@ -968,6 +970,7 @@ struct Suggestions: View {
                 .animation(nil, value: variants.map(\.id))
                 .geometryGroup()
             }
+            .background(alignment: .bottom) { ViewAnchor { pageEnd?.view = $0 }.frame(height: 1) }
         }
     }
 }

@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// Each chat has its own, so that what one holds, a message the server holds or one that comes
 /// back, never shows in another's composer, to be sent there or mixed with what is written there.
 /// The drafts that hold a message are kept on disk (`ChatStore.drafts`) and come back as the app
-/// opens again: nothing is lost at quit, so nothing is asked.
+/// opens again.
 @MainActor @Observable
 final class Draft {
     /// What a chat's draft holds.
@@ -40,7 +40,10 @@ final class Draft {
     private let kept: URL
     /// The drafts as last written, by chat (`key`), and the write a change has asked for.
     @ObservationIgnored private var saved: [String: Saved] = [:]
+    @ObservationIgnored private var restoredFiles = Set<String>()
     @ObservationIgnored private var saving: Task<Void, Never>?
+    private(set) var readProblem: String?
+    private(set) var saveProblem: String?
     /// The open chat, whose draft the composer shows.
     private let chat: @MainActor () -> UUID?
 
@@ -76,10 +79,38 @@ final class Draft {
         self.files = files
         self.kept = kept
         self.chat = chat
-        guard let data = try? Data(contentsOf: kept),
-              let saved = try? PropertyListDecoder().decode([String: Saved].self, from: data)
-        else { return }
+        load()
+    }
+
+    /// Only a missing file means no drafts. On a retry, preserve anything typed in the meantime.
+    private func load() {
+        let saved: [String: Saved]
+        do {
+            saved = try PropertyListDecoder().decode([String: Saved].self, from: Data(contentsOf: kept))
+        } catch CocoaError.fileReadNoSuchFile {
+            readProblem = nil
+            return
+        } catch {
+            readProblem = error.localizedDescription
+            return
+        }
+        // Only "new" means nil. Validate the whole file before restoring anything, including
+        // two spellings of the same UUID, so no draft loses its place or its attachments.
+        var seen = Set<UUID?>()
+        for key in saved.keys {
+            let id = UUID(uuidString: key)
+            guard (key == "new" || id != nil), seen.insert(id).inserted else {
+                readProblem = String(localized: "The drafts file contains an invalid or duplicate chat ID.")
+                return
+            }
+        }
+        guard !seen.contains(where: { drafts[$0]?.isEmpty == false }) else {
+            readProblem = String(localized: "A saved draft conflicts with a new one. Copy and clear the new draft, then try again.")
+            return
+        }
+        readProblem = nil
         self.saved = saved
+        restoredFiles = savedFiles
         for (key, draft) in saved {
             let chat = UUID(uuidString: key)
             var restored = Kept()
@@ -98,8 +129,19 @@ final class Draft {
     /// The chats that have a draft, one emptied by typing too.
     var chats: Set<UUID> { Set(drafts.keys.compactMap { $0 }) }
 
-    /// The files of what the drafts attached, which the store keeps (`ChatStore.adoptFiles`).
-    var attachmentFiles: Set<String> { Set(drafts.values.flatMap { $0.attachments.map(\.file) }) }
+    /// A sent message may still have an older copy here until the next successful save.
+    var savedFiles: Set<String> { Set(saved.values.flatMap { $0.attachments.map(\.file) }) }
+
+    /// Nil when the store cannot safely decide which attachments are unused.
+    var attachmentFiles: Set<String>? {
+        guard readProblem == nil else { return nil }
+        return Set(drafts.values.flatMap { $0.attachments.map(\.file) })
+    }
+
+    func retrySaving() {
+        if readProblem != nil { load() }
+        save()
+    }
 
     /// Writes the drafts 1 s after the last change: it bounds what a crash loses to a second, and
     /// writes once a pause in the typing, never a keystroke.
@@ -121,10 +163,17 @@ final class Draft {
         where !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty {
             now[Self.key(chat)] = Saved(text: draft.text, attachments: draft.attachments)
         }
-        guard now != saved, let data = try? PropertyListEncoder().encode(now) else { return }
-        // The chats folder, which a new install does not have until its first chat is kept.
-        try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if (try? data.write(to: kept, options: .atomic)) != nil { saved = now }
+        guard now != saved else { saveProblem = nil; return }
+        // Never replace a file whose contents we couldn't recover.
+        guard readProblem == nil else { saveProblem = readProblem; return }
+        do {
+            try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try PropertyListEncoder().encode(now).write(to: kept, options: .atomic)
+            saved = now
+            saveProblem = nil
+        } catch {
+            saveProblem = error.localizedDescription
+        }
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
@@ -215,12 +264,14 @@ final class Draft {
         return attachment.write(data, in: files) ? attachment : nil
     }
 
-    /// Takes attachment `index` off, and its file.
+    /// Only a new, unsaved attachment is ours alone. A saved draft may be a copy of a sent
+    /// message if the app closed or a save failed. Launch reclaims files no longer referenced.
     func remove(at index: Int) {
         let chat = chat()
         guard let attachment = drafts[chat]?.attachments.remove(at: index) else { return }
         drafts[chat]?.thumbnails[attachment.id] = nil
         drafts[chat]?.notice = nil
+        guard !restoredFiles.contains(attachment.file), !savedFiles.contains(attachment.file) else { return }
         let file = files.appending(path: attachment.file)
         Task.detached { try? FileManager.default.removeItem(at: file) }
     }

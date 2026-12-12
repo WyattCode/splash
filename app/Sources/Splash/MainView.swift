@@ -16,6 +16,7 @@ struct MainView: View {
                 // goes with it fades, what is beside it moves along, in the Server's rows and bar
                 // and the composer's controls alike. The toolbar and the drawer stay as they are.
                 content.animation(Motion.settle, value: state.server.stage)
+                if state.available { StorageNotice() }
             }
         }
             .overlay(alignment: .topTrailing) { ZoomBadge().padding(12) }
@@ -112,6 +113,41 @@ struct MainView: View {
                 .background(Color.contentSurface)
             }
         }
+    }
+}
+
+/// Saving can fail while another chat or the Server shows. Keep the warning in the window
+/// until every affected file has been saved.
+private struct StorageNotice: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        if let message {
+            Divider()
+            HStack {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                    .lineLimit(3)
+                    .help(message)
+                Spacer()
+                Button("Try Again") {
+                    state.draft.retrySaving()
+                    state.chats.retrySaving()
+                }
+            }
+            .font(.appCallout)
+            .padding(zoomed(12))
+        }
+    }
+
+    private var message: String? {
+        if let problem = state.draft.readProblem {
+            return String(localized: "Splash couldn’t read your drafts. New drafts won’t be saved. \(problem)")
+        }
+        if let problem = state.chats.saveProblem ?? state.draft.saveProblem {
+            return String(localized: "Some chats or drafts couldn’t be saved. \(problem)")
+        }
+        return nil
     }
 }
 

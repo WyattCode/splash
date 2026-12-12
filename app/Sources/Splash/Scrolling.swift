@@ -1,6 +1,14 @@
 import AppKit
 import SwiftUI
 
+@MainActor final class PageEnd {
+    weak var view: NSView?
+}
+
+extension EnvironmentValues {
+    @Entry var pageEnd: PageEnd?
+}
+
 /// SwiftUI content in a scroll view of AppKit's, which moves it on a thread of its own as it
 /// scrolls (responsive scrolling), as a browser moves a page: a scroll keeps to the display's rate
 /// whatever the main thread does meanwhile. SwiftUI lays the content out whole, once. A scroll view
@@ -36,7 +44,7 @@ private struct Scroller<Content: View>: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.horizontalScrollElasticity = .none
         scroll.automaticallyAdjustsContentInsets = false
-        let document = Document(rootView: Measured(content: content, height: context.coordinator.measured))
+        let document = Document(rootView: Measured(content: content, coordinator: context.coordinator))
         document.sizingOptions = []
         document.autoresizingMask = [.width]
         document.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: 1)
@@ -47,7 +55,7 @@ private struct Scroller<Content: View>: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        (scroll.documentView as? Document)?.rootView = Measured(content: content, height: context.coordinator.measured)
+        (scroll.documentView as? Document)?.rootView = Measured(content: content, coordinator: context.coordinator)
         context.coordinator.inset(bottom)
     }
 
@@ -92,12 +100,13 @@ private struct Scroller<Content: View>: NSViewRepresentable {
     /// until the document grows.
     struct Measured: View {
         let content: Content
-        let height: (CGFloat) -> Void
+        let coordinator: Coordinator
 
         var body: some View {
             content
+                .environment(\.pageEnd, coordinator.pageEnd)
                 .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height($0) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coordinator.measured($0) }
                 .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -105,10 +114,11 @@ private struct Scroller<Content: View>: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         weak var scroll: NSScrollView?
+        let pageEnd = PageEnd()
         /// The scroll to the content's new end under way (`measured`): from where, to where, the
         /// content's height, when it began, and where it put the clip last, to tell the reader's
         /// scrolling.
-        private var glide: (from: CGFloat, to: CGFloat, height: CGFloat, began: CFTimeInterval, placed: CGFloat?)?
+        private var glide: (from: CGFloat, to: CGFloat, height: CGFloat, began: CFTimeInterval, placed: CGFloat?, foot: CGFloat?)?
         private var link: CADisplayLink?
 
         /// Makes the document as tall as its content. A content that gets shorter than where the
@@ -124,15 +134,29 @@ private struct Scroller<Content: View>: NSViewRepresentable {
             let clip = scroll.contentView
             let end = max(size.height - clip.bounds.height + scroll.contentInsets.bottom, -scroll.contentInsets.top)
             if !Motion.reduced, size.width == document.frame.width, clip.bounds.minY > end + 0.5 {
-                glide = (clip.bounds.minY, end, size.height, CACurrentMediaTime(), nil)
-                if link == nil {
-                    link = scroll.displayLink(target: self, selector: #selector(step))
-                    link?.add(to: .main, forMode: .common)
+                stop()
+                let at = pageEnd.view.map { $0.convert($0.bounds, to: document).maxY }
+                glide = (clip.bounds.minY, end, size.height, CACurrentMediaTime(), nil, at)
+                // SwiftUI can move the host of the marker or an ancestor while its own
+                // frame is unchanged. Follow those moves before the frame is displayed.
+                var ancestor = pageEnd.view?.superview
+                while let foot = ancestor, foot !== document {
+                    ancestor = foot.superview
+                    foot.postsFrameChangedNotifications = true
+                    NotificationCenter.default.addObserver(self, selector: #selector(moved(_:)),
+                                                           name: NSView.frameDidChangeNotification, object: foot)
                 }
+                link = scroll.displayLink(target: self, selector: #selector(step))
+                link?.add(to: .main, forMode: .common)
                 return
             }
             stop()
             document.setFrameSize(size)
+        }
+
+        // Move the clip in the same frame as the row, without waiting for the next refresh.
+        @objc private func moved(_ notification: Notification) {
+            if let link { step(link) }
         }
 
         @objc private func step(_ link: CADisplayLink) {
@@ -143,9 +167,19 @@ private struct Scroller<Content: View>: NSViewRepresentable {
                 document.setFrameSize(NSSize(width: document.frame.width, height: glide.height))
                 return stop()
             }
-            let time = link.targetTimestamp - glide.began
+            // Follow the bottom row as SwiftUI actually draws it. The layout can change
+            // several frames before that row starts moving. Other pages use the spring.
+            let time = max(0, link.timestamp - glide.began)
             let done = time >= Motion.settleSeconds * 2
-            let y = done ? glide.to : glide.from + (glide.to - glide.from) * Motion.settleSpring.value(target: 1.0, time: time)
+            let y: CGFloat
+            if done {
+                y = glide.to
+            } else if let foot = pageEnd.view, let start = glide.foot, foot.isDescendant(of: document) {
+                let at = foot.convert(foot.bounds, to: document).maxY
+                y = max(glide.to, min(glide.from, glide.from + at - start))
+            } else {
+                y = glide.from + (glide.to - glide.from) * Motion.settleSpring.value(target: 1.0, time: time)
+            }
             // The document keeps room for the clip until the scroll ends.
             let visible = clip.bounds.height - scroll.contentInsets.bottom
             document.setFrameSize(NSSize(width: document.frame.width, height: done ? glide.height : max(glide.height, (y + visible).rounded(.up))))
@@ -156,6 +190,7 @@ private struct Scroller<Content: View>: NSViewRepresentable {
         }
 
         private func stop() {
+            NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
             link?.invalidate()
             link = nil
             glide = nil

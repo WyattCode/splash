@@ -421,11 +421,15 @@ final class AppState {
         var requests = 0
         var download: String?
         var programs = 0
+        var unsaved = false
 
         /// A line for each loss, for the question a quit asks; nil where there is none, and the
         /// app quits at once.
         var message: String? {
             var lines: [String] = []
+            if unsaved {
+                lines.append(String(localized: "Some chats or drafts couldn’t be saved. Quitting will discard unsaved changes."))
+            }
             if requests > 0, let model {
                 lines.append(requests == 1 ? String(localized: "\(model) is answering a request.")
                              : String(localized: "\(model) is answering \(requests) requests."))
@@ -450,7 +454,14 @@ final class AppState {
         // and a deletion, quick, ends first.
         let downloading = installer.running && (installer.work == .download || installer.progress != nil)
         return QuitCost(model: server.model.map(displayName(of:)), requests: requests,
-                        download: downloading ? installer.model.map(displayName(of:)) : nil, programs: drawer.runningPrograms)
+                        download: downloading ? installer.model.map(displayName(of:)) : nil, programs: drawer.runningPrograms,
+                        unsaved: chats.saveProblem != nil || draft.saveProblem != nil)
+    }
+
+    /// Include edits still waiting for the draft timer and writes still on the file queue.
+    func flushChats() {
+        draft.save()
+        chats.flush()
     }
 
     /// Stops the download, the model and the installer of cached models, which the app waits for
@@ -581,7 +592,7 @@ final class AppState {
 
     /// Deletes the conversations of `ids` (`ChatStore.delete`), and their drafts.
     func delete(_ ids: Set<UUID>) {
-        chats.delete(ids)
+        chats.delete(ids, keeping: draft.savedFiles)
         draft.forget(ids)
     }
 
@@ -599,7 +610,10 @@ final class AppState {
         chats.send(message.text, attachments: message.attachments, to: target) { [weak self] refused in
             self?.draft.restore(refused)
         } shown: { [weak self] in
-            self?.draft.take(from: chat)
+            guard let self else { return }
+            draft.take(from: chat)
+            // Only reveal a new chat once accepted, and only if the user stayed in it.
+            if chat == nil && chats.answering { chatFilter = .all }
         }
     }
 
