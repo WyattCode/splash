@@ -49,12 +49,13 @@
   - **测试的改动**：除了 Linux 分支，还改了几处只是碰巧在 Clang/Mac 上成立的写法（实参求值顺序、局部常量做默认实参、sized delete）。`verify_budget_test` 在 Linux 上把一处逐位相等放宽到 1e-6（差 1 个 float 末位）。
   - **GCC 和 Clang 的差别**：CMake 里关了几类 Clang 不报的警告；ASan 版另外关了 UBSan 的三项空指针检查，开着时 `constexpr` 代码编不过。
   - `ModelFactory`、`WeightImages`、`WeightStore`、`GgufPreparation` 这四个文件在 Linux 上还编不过（`sysctl`、`dispatch`、CommonCrypto、`__fp16`），P2/P3 要处理。`model/` 和 `ops/` 的其余 `.cpp` 已经能编译。
+  - **Mac 版没有被改坏**（2026-12-13）：fork 上的 [Fork macOS check](https://github.com/WyattCode/splash/actions/runs/49018354112) 通过了 `check-source`、`check-native-build` 和 `check-native-cpu`。这套检查在 `.github/workflows/fork-macos.yml`，每次推送 `cuda-spike` 都会跑（GitHub 的 `xcode-27` 运行器，约 25 分钟）。它不包括 sanitizer 版、桌面 App 和 Python 测试。
 - **还没开始**：P2 及以后。
 
 ## 仓库状态
 
 **fork 上的 `cuda-spike` 分支**（`WyattCode/splash`）
-- 以上游 `main` 的 `90755113` 为起点，后面只有文档提交，没有代码改动。
+- 以上游 `main` 的 `90755113` 为起点。后面除了文档提交，还有 P1 的 Linux 移植和 fork 专用的 `fork-macos.yml`。
 - `design-proposals/` 里有三样东西：
   - 本文件；
   - `cuda-spike-plan.md`（验证计划）；
@@ -96,7 +97,7 @@
 - 没有 Mac（2026-12-12 确认）：参考结果用 llama.cpp 的，Mac 版能否编译靠 fork 的 CI 检查。正确性之外，计划里“和 Mac 版比平均接受长度”这一条也没有数据来源了。
 - **上游的态度**：等 [#1191](https://github.com/incoai/splash/issues/1191) 的回复（2026-12-13 做 P1 时仍无回复，#982、#1079 也没有）。如果上游不收 CUDA 后端，或者更想要 Vulkan，要重新决定是只在 fork 里做，还是参与 #1079。
   - P1 参考了 #1079 的主机端做法，没有照搬代码。它的 `AwakeClock` 在 Linux 上用 `CLOCK_BOOTTIME`，这个时钟计入睡眠时间，和引擎的要求相反；这里用的是 `CLOCK_MONOTONIC`。
-- **Mac 版能否编译还没验证。** fork 的 CI 只在推到 `main`、开 PR 或手动触发时运行，推 `cuda-spike` 不会触发；而且 `.github/workflows/ci.yml` 用的是 Blacksmith 的 macOS 运行器，fork 上没装 Blacksmith 的话任务会一直排队（没有实际触发过）。要靠 fork 的 CI，得先换成 GitHub 自带的 macOS 运行器。
+- **fork 上的 `ci.yml` 跑不了。** fork 的 Actions 已启用，所以上游的 `ci.yml` 在推到 `main`（比如同步上游）或开 PR 时也会触发，但它用的是 Blacksmith 的运行器，任务会一直排队。嫌碍事就在 Actions 页面单独停用它。
 - **`runtime/engine` 的行数上限调高了**：`dev/tools/check_architecture.py` 从 35,611 改到 35,671。上游的规定是只有维护者能调高；以后往上游提的话要么和维护者商量，要么把 Linux 实现挪出 `runtime/engine`。
 - **Linux 上暂时简化的地方**，P4 测量前要回头看：
   - SSD 上的 KV 文件走页缓存（Linux 没有 `F_NOCACHE`，也没改用 `O_DIRECT`）。
