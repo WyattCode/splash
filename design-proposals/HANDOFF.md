@@ -1,13 +1,13 @@
 # 交接：Splash Windows / CUDA 版
 
-更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到 RTX 5090 的 Windows 主机。
+更新于 2026-12-12。从 AMD 780M 的 Windows 笔记本，换到装 Linux 的 RTX 5090 主机。
 
 ## 已经定下的事
 
 1. **Windows 版要在本地跑模型，目标显卡是 NVIDIA，首要支持 RTX 5090。** 不做"Windows 客户端连 Mac 上的引擎"，也不换成 llama.cpp 这类现成后端。也就是要给引擎加一个 CUDA 后端。
 2. **Windows 的界面用 Electron。** 终端抽屉用 xterm.js + node-pty（ConPTY）。聊天记录区复用现有的网页（`app/Sources/Splash/Transcript/`、`server/chat.html`）。Mac 端继续用 SwiftUI。界面放在验证通过之后再做。
 3. **不直接全面移植，先做一次限期验证（7–9 周，最多 10 周）。** 计划见 [cuda-spike-plan.md](cuda-spike-plan.md)，里面有成败标准、范围、P0–P5 各阶段和风险。
-4. **开发环境用 5090 主机上的 WSL2（Ubuntu 24.04）。** 原生 Windows 编译放到验证之后。
+4. **开发环境：5090 主机上的原生 Linux（例如 Ubuntu 24.04）。** 机器只装了 Windows 时才退一步用 WSL2。原生 Windows 编译放到验证之后。
 
 ## 结论依据（代码里查到的）
 
@@ -28,14 +28,15 @@
 
 - **remote**：`origin` 指向 `incoai/splash`（上游），`fork` 指向 `WyattCode/splash`。
 - **当前分支**：`ui/library-layout`，和 `fork/ui/library-layout` 同步，没有未推送的提交。
-- **本文件和 `cuda-spike-plan.md`**：已提交到 fork 的 `cuda-spike` 分支（以上游 `main` 的 `90755113` 为起点，只多了这两个文件）。`design-proposals/` 里其他的 UI 方案仍然只在旧机器上。
+- **本文件和 `cuda-spike-plan.md`**：已提交到 fork 的 `cuda-spike` 分支（以上游 `main` 的 `90755113` 为起点，）。同一分支上还有 `design-proposals/` 里的 Mac 版 UI 方案：`splash-*.html` 是可以直接打开的原型，由 `build.py` 用 `src/` 里的模板生成。
 - `dev/tools/install.sh`、`install/completions/models`、`splash` 显示为已修改，但只是 Windows 检出把可执行位从 755 改成了 644，内容没变。不用带走，也不要提交。
 
 ## 新机器上的步骤
 
-1. 装好 NVIDIA 驱动（≥ 570）和 WSL2 Ubuntu 24.04；在 WSL 里运行 `nvidia-smi`，确认能看到 5090。
-2. WSL 里安装：CUDA Toolkit ≥ 12.8、clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git。Windows 端装 Nsight Systems 和 Nsight Compute。
-3. **在 WSL 的 ext4 文件系统里 clone**（例如 `~/src/splash`），不要放在 `/mnt/c`。这样不会遇到 CRLF 和可执行位的问题，读文件也快。旧机器用的是 `core.autocrlf=true`，WSL 里保持 Linux 的默认设置即可。
+1. 在 5090 主机的 Linux 上装好 NVIDIA 驱动（≥ 570，Blackwell 需要用开源内核模块版本），运行 `nvidia-smi`，确认能看到 5090。
+2. 安装 CUDA Toolkit ≥ 12.8、clang 18 或 g++ 13、CMake ≥ 3.28、Ninja、Python 3.12、git，以及 Nsight Systems 和 Nsight Compute。
+3. clone 到 Linux 的本地磁盘（例如 `~/src/splash`），git 保持 Linux 默认设置。旧机器那份是 Windows 检出（`core.autocrlf=true`），不要直接拷过来用。
+   如果 5090 主机只装了 Windows，就改用 WSL2 Ubuntu 24.04：clone 到 WSL 的 ext4 里，不要放在 `/mnt/c`；Nsight 的 GUI 装在 Windows 端。
    ```sh
    git clone https://github.com/WyattCode/splash.git ~/src/splash
    cd ~/src/splash

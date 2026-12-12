@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splash — E · Menu Bar</title>
+<meta name="claude:search" content="Interactive prototype of a Mac menu bar utility for a local AI model server called Splash, shown on a simulated macOS desktop. A water-drop status icon fills as the model loads; its popover shows health, memory, tokens per second and recent API requests. A Spotlight-style Quick Ask panel, a compact chat window, settings and model windows, and notification banners all work. Glass surfaces over a colourful wallpaper, system fonts, light and dark.">
+<style>/*@@APPLE_CSS@@*/
+[hidden]{display:none!important}
+/* local contrast fixes (measured: light --label-2 on white = 4.04:1; white on --accent = 3.53:1) */
+:root:not([data-scheme="dark"]):not([data-contrast="more"]){--label-2:rgba(60,60,67,.84)}
+.btn.prominent,.send:not(:disabled),.note:not(.fail) .ni{background:var(--accent-solid,var(--accent))}
+html,body{height:100%;overflow:hidden}
+body{background:#000}
+/* ---------- desktop scene ---------- */
+:root{
+  --wall:
+    radial-gradient(circle at 80% 86%, transparent 0 90px, rgba(255,255,255,.34) 91px 92px, transparent 93px 170px, rgba(255,255,255,.26) 171px 172px, transparent 173px 260px, rgba(255,255,255,.18) 261px 262px, transparent 263px),
+    radial-gradient(60% 55% at 82% 90%, rgba(80,190,255,.65), transparent 70%),
+    radial-gradient(55% 50% at 8% 8%, rgba(255,196,160,.75), transparent 70%),
+    radial-gradient(50% 60% at 55% 35%, rgba(196,170,255,.55), transparent 70%),
+    linear-gradient(160deg,#cfe4ff 0%,#e4dcff 55%,#d8f1ff 100%);
+}
+:root[data-scheme="dark"]{
+  --wall:
+    radial-gradient(circle at 80% 86%, transparent 0 90px, rgba(120,210,255,.30) 91px 92px, transparent 93px 170px, rgba(120,210,255,.20) 171px 172px, transparent 173px 260px, rgba(120,210,255,.12) 261px 262px, transparent 263px),
+    radial-gradient(60% 55% at 82% 90%, rgba(20,150,190,.62), transparent 70%),
+    radial-gradient(55% 50% at 8% 8%, rgba(110,70,200,.55), transparent 70%),
+    radial-gradient(50% 60% at 55% 35%, rgba(40,60,160,.5), transparent 70%),
+    linear-gradient(160deg,#0a1226 0%,#161237 55%,#0a2433 100%);
+}
+#desk{position:fixed;inset:0;background:var(--wall);overflow:hidden;font-size:13px}
+/* ---------- menu bar (functional layer: glass) ---------- */
+#mb{position:fixed;top:0;left:0;right:0;height:28px;z-index:90;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border:0;border-bottom:.5px solid var(--glass-line);box-shadow:none;font-size:13px}
+.mbl,.mbr{display:flex;align-items:center;gap:2px;min-width:0}
+.mbi{height:24px;min-width:28px;padding:0 9px;border:0;background:transparent;border-radius:6px;font-weight:400;color:var(--label);display:inline-flex;align-items:center;gap:6px}
+.mbi.app{font-weight:700}
+.mbi:hover,.mbi[aria-expanded="true"]{background:var(--fill-2)}
+.mbd{display:inline-flex;align-items:center;height:24px;padding:0 7px;color:var(--label);font-variant-numeric:tabular-nums;gap:6px}
+#si{padding:0 7px}
+#si svg{width:18px;height:18px;overflow:visible}
+#si[data-ph="starting"],#si[data-ph="stopping"]{color:var(--orange-text)}
+#si[data-ph="failed"]{color:var(--red-text)}
+#si[data-ph="stopped"]{color:var(--label-2)}
+#si-fill{transition:y .35s var(--ease),height .35s var(--ease)}
+#si-tps{font-size:12px;font-weight:600}
+/* ---------- windows (content opaque, bars/sidebars glass) ---------- */
+.win{position:fixed;display:flex;flex-direction:column;border-radius:14px;background:var(--bg);box-shadow:var(--shadow-3),0 0 0 .5px var(--glass-line);overflow:hidden;min-width:320px;color:var(--label)}
+.win.inactive .tl{background:var(--fill-3)!important}
+.win.inactive .wtitle{color:var(--label-2)}
+.win.zoom{inset:34px 8px 8px 8px!important;width:auto!important;height:auto!important}
+.tls{position:absolute;left:14px;top:14px;display:flex;gap:8px;z-index:5}
+.tl{width:12px;height:12px;border-radius:50%;border:0;padding:0;position:relative;display:block}
+.tl::after{content:"";position:absolute;inset:-8px -4px}
+.tl.close{background:#FF5F57}.tl.min{background:#FEBC2E}.tl.max{background:#28C840}
+.tl[aria-disabled="true"]{background:var(--fill-3)!important;cursor:default}
+.drag{cursor:default;user-select:none}
+.wbar{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-bottom:.5px solid var(--glass-line);box-shadow:none;position:relative}
+.wbar.pad{padding-left:88px}
+.wtitle{font-weight:600;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wtitle.center{text-align:center}
+.ibtn{width:28px;height:28px;min-width:28px;border:0;background:transparent;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--label-2);flex:none}
+.ibtn:hover{background:var(--fill-2);color:var(--label)}
+.ibtn svg{width:16px;height:16px}
+.ibtn[aria-pressed="true"]{color:var(--accent-text);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.ibtn[disabled]{opacity:.35;pointer-events:none}
+/* popup button */
+.pop-btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;max-width:100%;padding:0 8px 0 10px;border:0;border-radius:8px;background:var(--fill);font-weight:500}
+.pop-btn:hover{background:var(--fill-2)}
+.pop-btn span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop-btn svg{width:12px;height:12px;color:var(--label-2)}
+/* chat window */
+#w-chat{width:min(800px,94vw);height:min(580px,calc(100vh - 80px))}
+.cw{display:flex;flex:1;min-height:0}
+.side{width:212px;flex:none;display:flex;flex-direction:column;border:0;border-right:.5px solid var(--glass-line);box-shadow:none;padding-top:50px;min-height:0}
+.side h3{margin:0;padding:6px 14px 4px;font-size:11px;font-weight:600;color:var(--label-2);letter-spacing:.02em}
+#c-list{overflow:auto;padding:0 8px 8px;flex:1}
+.crow{position:relative;display:flex;align-items:center;border-radius:8px;margin-bottom:1px}
+.crow:hover{background:var(--fill)}
+.crow.sel{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.cmain{flex:1;min-width:0;text-align:left;border:0;background:transparent;padding:4px 8px;min-height:36px;display:flex;flex-direction:column;justify-content:center;border-radius:8px}
+.cmain b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmain small{color:var(--label-2);font-size:11px}
+.crow .ibtn{display:none;margin-right:2px}
+.crow:hover .ibtn,.crow:focus-within .ibtn{display:inline-flex}
+@media (hover:none){.crow .ibtn{display:inline-flex}}
+.crow input{flex:1;min-width:0;margin:4px;min-height:28px}
+.cmain-wrap{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.cscroll{flex:1;overflow:auto;padding:16px 18px 8px;min-height:0}
+.cempty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--label-2);padding:20px}
+.cempty h2{margin:0;font:600 17px var(--font-display);color:var(--label)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chip{min-height:28px;padding:0 12px;border-radius:999px;border:0;background:var(--fill);font-weight:500;color:var(--label)}
+.chip:hover{background:var(--fill-2)}
+.um{display:flex;justify-content:flex-end;margin:10px 0}
+.ub{max-width:80%;padding:7px 12px;border-radius:16px;background:var(--fill-2);white-space:pre-wrap;overflow-wrap:anywhere}
+.ub img{display:block;max-width:180px;max-height:120px;border-radius:8px;margin-bottom:6px}
+.am{margin:12px 0;max-width:92%}
+.mmeta{display:flex;align-items:center;gap:2px;margin-top:4px;color:var(--label-2);font-size:11px;flex-wrap:wrap}
+.mmeta .stat{margin-left:6px}
+.prose{line-height:1.45;overflow-wrap:anywhere}
+.prose p{margin:0 0 8px}.prose ul,.prose ol{margin:0 0 8px;padding-left:20px}.prose li{margin:2px 0}
+.prose h3,.prose h4,.prose h5{margin:10px 0 4px;font-size:13px}
+.prose code{font:12px var(--font-mono);background:var(--fill);padding:1px 5px;border-radius:5px}
+.codeblock{border-radius:10px;background:var(--fill);margin:8px 0;overflow:hidden}
+.codehead{display:flex;justify-content:space-between;align-items:center;padding:2px 6px 2px 10px;font-size:11px;color:var(--label-2)}
+.codecopy{border:0;background:transparent;color:var(--accent-text);font-size:11px;font-weight:600;min-height:24px;padding:0 6px;border-radius:5px}
+.codecopy:hover{background:var(--fill)}
+.codeblock pre{margin:0;padding:4px 10px 10px;overflow:auto;font:12px/1.5 var(--font-mono)}
+.codeblock code{background:none;padding:0}
+.tok-k{color:var(--accent-text)}.tok-s{color:var(--green-text)}.tok-n{color:var(--orange-text)}.tok-c{color:var(--label-2)}
+details.think{margin:0 0 8px;color:var(--label-2);font-size:12px}
+details.think summary{cursor:pointer;min-height:24px;display:inline-flex;align-items:center;gap:4px;list-style:none;border-radius:6px;padding:0 4px 0 0}
+details.think summary::-webkit-details-marker{display:none}
+details.think summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin:0 5px 0 3px;transition:transform .15s}
+details.think[open] summary::before{transform:rotate(45deg)}
+details.think>div{padding:4px 0 4px 16px;border-left:1.5px solid var(--sep);margin-left:4px;white-space:pre-wrap}
+.tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:10px;background:var(--fill);margin:4px 0 8px;font-size:12px}
+.tool code{font:11px var(--font-mono);color:var(--label-2)}
+.tool .res{flex-basis:100%;margin:0;font:11px/1.4 var(--font-mono);color:var(--label-2);white-space:pre-wrap}
+.shim{color:var(--label-2);animation:pulse 1.4s ease-in-out infinite}
+.cmp-wrap{padding:8px 14px 14px;position:relative}
+.cmp{border-radius:18px;padding:8px 8px 6px 12px}
+.cmp textarea{width:100%;border:0;background:transparent;outline:0;resize:none;min-height:24px;max-height:120px;line-height:1.4;padding:2px 0}
+.cmp textarea::placeholder{color:var(--label-2)}
+.cmp .row{display:flex;align-items:center;gap:4px;margin-top:2px}
+.cmp .sp{flex:1}
+.thumbs{display:flex;gap:6px;padding:2px 0 6px;flex-wrap:wrap}
+.thumb{position:relative}.thumb img{width:48px;height:48px;object-fit:cover;border-radius:8px;display:block}
+.thumb button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:var(--label);color:var(--bg);display:flex;align-items:center;justify-content:center;padding:0}
+.thumb button svg{width:10px;height:10px;stroke-width:2.4}
+.send{width:30px;height:30px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.send:disabled{background:var(--fill-3);color:var(--label-2);cursor:default}
+.send svg{width:16px;height:16px;stroke-width:2}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 12px;margin:0 14px 8px;border-radius:12px;background:var(--fill);font-size:12px}
+.banner .grow{flex:1;min-width:0}
+.banner.err{background:color-mix(in srgb,var(--red) 14%,transparent)}
+/* settings / models / help windows */
+#w-settings{width:min(620px,94vw)}
+#w-models{width:min(660px,94vw);height:min(560px,calc(100vh - 90px))}
+#w-help{width:min(420px,94vw)}
+.tabs{display:flex;justify-content:center;gap:2px;padding:4px 12px 6px}
+.tab{width:68px;min-height:52px;border:0;background:transparent;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:var(--label-2);font-weight:500}
+.tab svg{width:20px;height:20px}
+.tab:hover{background:var(--fill)}
+.tab[aria-selected="true"]{background:var(--fill-2);color:var(--accent-text)}
+.sbar{padding:6px 0 0;border-bottom:.5px solid var(--glass-line);height:auto;flex-direction:column;align-items:stretch;gap:0}
+.sbar .wrow{height:30px;display:flex;align-items:center;padding:0 12px}
+.pane{padding:16px 22px 8px;min-height:230px}
+.frow{display:grid;grid-template-columns:190px 1fr;gap:4px 18px;padding:8px 0;align-items:start}
+.frow>label,.frow>.lab{text-align:right;padding-top:4px}
+.frow .help{grid-column:2;font-size:11px;color:var(--label-2);margin-top:-2px}
+.frow .ctl{display:flex;align-items:center;gap:10px}
+.sel{position:relative;display:inline-flex;align-items:center}
+.sel select{appearance:none;-webkit-appearance:none;padding-right:26px;min-width:140px;border:0;cursor:pointer}
+.sel svg{position:absolute;right:8px;width:12px;height:12px;pointer-events:none;color:var(--label-2)}
+.err-msg{color:var(--red-text);font-size:11px;grid-column:2}
+.cmdbox{margin:6px 22px 0;padding:10px 12px;border-radius:10px;background:var(--fill)}
+.cmdbox h4{margin:0 0 6px;font-size:11px;color:var(--label-2);display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.cmdbox pre{margin:0;font:11.5px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.sfoot{display:flex;align-items:center;gap:10px;padding:10px 22px 16px}
+.sfoot .grow{flex:1;font-size:12px;color:var(--label-2)}
+.mhead{margin:0;padding:12px 18px 4px;font-size:11px;font-weight:600;color:var(--label-2);letter-spacing:.02em}
+.mlist{flex:1;overflow:auto;padding:0 10px 12px}
+.mrow{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;padding:9px 8px;border-radius:10px}
+.mrow+.mrow{border-top:.5px solid var(--sep)}
+.mrow .nm{font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mrow .sub{color:var(--label-2);font-size:12px}
+.mrow .fit{font-size:11px;display:flex;align-items:center;gap:4px}
+.mrow .fit.ok{color:var(--green-text)}.mrow .fit.no{color:var(--orange-text)}
+.mrow .act{grid-row:1/span 3;grid-column:2;display:flex;align-items:center;gap:6px}
+.mrow .dl{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--label-2)}
+.mrow .dl .gauge{flex:1}
+.kt{width:100%;border-collapse:collapse;font-size:12px}
+.kt td{padding:5px 0;border-top:.5px solid var(--sep)}.kt td:last-child{text-align:right;color:var(--label-2)}
+.hlp{padding:14px 20px 18px}
+.hlp p{margin:0 0 10px;color:var(--label-2);font-size:12px;line-height:1.4}
+/* ---------- status popover (functional layer) ---------- */
+#pop{position:fixed;z-index:80;width:356px;border-radius:20px;padding:12px 12px 8px;max-height:calc(100vh - 44px);overflow:auto;top:34px;right:8px}
+.pp-head{display:flex;flex-direction:column;gap:4px;padding:0 2px 8px}
+.pp-top{display:flex;align-items:center;gap:8px;min-height:28px}
+.pp-top .pop-btn{flex:1;justify-content:space-between;background:transparent;padding-left:2px;font-weight:700;font-size:15px}
+.pp-top .pop-btn:hover{background:var(--fill)}
+.pp-stat{display:flex;align-items:center;gap:7px;color:var(--label-2);font-size:12px;padding-left:2px}
+.pp-main{padding:2px 2px 8px;display:flex;flex-direction:column;gap:10px}
+.btn.big{min-height:36px;border-radius:10px;font-size:13px;width:100%}
+.pp-note{margin:0;font-size:12px;color:var(--label-2);line-height:1.4}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12px}
+.steps li{display:flex;align-items:center;gap:8px;color:var(--label-2);min-height:20px}
+.steps li.act{color:var(--label);font-weight:600}
+.steps li.done{color:var(--label-2)}
+.steps .mk{width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;border:1.5px solid var(--label-3)}
+.steps li.done .mk{background:var(--green);border-color:var(--green);color:#fff}
+.steps li.done .mk svg{width:10px;height:10px;stroke-width:2.6}
+.steps li.act .mk{border:0}
+.pp-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--label-2)}
+.pp-sub span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pp-err{display:flex;gap:10px;padding:10px;border-radius:12px;background:color-mix(in srgb,var(--red) 13%,transparent)}
+.pp-err svg{width:18px;height:18px;color:var(--red-text);flex:none;margin-top:1px}
+.pp-err b{display:block;margin-bottom:2px}.pp-err p{margin:0;font-size:12px;color:var(--label-2);line-height:1.4}
+.pp-speed{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.big-num{font:600 34px/1 var(--font-rounded);letter-spacing:-.02em}
+.pp-speed .u{font-size:12px;color:var(--label-2);margin-left:6px}
+.pp-speed .acc{font-size:12px;color:var(--label-2);text-align:right;line-height:1.35}
+.meter{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.meter .l{display:flex;justify-content:space-between;color:var(--label-2)}
+.meter .l b{color:var(--label);font-weight:600}
+.gauge2{display:flex;height:6px;border-radius:999px;background:var(--fill-2);overflow:hidden;gap:1px}
+.gauge2 i{display:block;height:100%;transition:width .4s var(--ease)}
+.gauge2 i:first-child{background:var(--accent)}
+.gauge2 i:nth-child(2){background:color-mix(in srgb,var(--accent) 50%,var(--bg))}
+.pp-sec{border-top:.5px solid var(--sep);padding:8px 2px 4px}
+.pp-sec h3{margin:0 0 4px;font-size:11px;font-weight:600;color:var(--label-2);display:flex;justify-content:space-between;letter-spacing:.02em}
+.rq{display:grid;grid-template-columns:1fr auto auto;gap:0 8px;align-items:center;min-height:36px;padding:2px 0}
+.rq .a{min-width:0}.rq b{font-weight:500}.rq small{display:block;color:var(--label-2);font-family:var(--font-mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rq .v{font-size:12px;color:var(--label-2);text-align:right}
+.rq .v.live{color:var(--accent-text);font-weight:600}
+.rq .v.bad{color:var(--red-text)}
+.pp-empty{margin:0;padding:6px 0 4px;font-size:12px;color:var(--label-2)}
+.pp-acts{display:flex;flex-direction:column}
+.pp-acts button{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 8px;border:0;background:transparent;border-radius:8px;text-align:left;width:100%}
+.pp-acts button:hover,.pp-acts button:focus-visible{background:var(--fill-2)}
+.pp-acts button svg{width:16px;height:16px;color:var(--label-2)}
+.pp-acts .sc{margin-left:auto;color:var(--label-2);font-size:12px;letter-spacing:.4px}
+.pp-api{display:flex;align-items:center;gap:8px;padding:8px 8px 6px;border-top:.5px solid var(--sep);font-size:11px;color:var(--label-2)}
+.pp-api code{flex:1;font:11px var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---------- quick ask ---------- */
+#qa{position:fixed;z-index:85;top:max(48px,16vh);left:50%;transform:translateX(-50%);width:min(660px,94vw);border-radius:22px;overflow:visible}
+.qbar{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px}
+.qbar>svg{width:20px;height:20px;color:var(--label-2);flex:none}
+.qbar input{flex:1;min-width:0;border:0;background:transparent;outline:0;font-size:20px;line-height:28px;padding:4px 0;font-family:var(--font-display);letter-spacing:-.01em}
+.qbar input::placeholder{color:var(--label-2)}
+.qbar .pop-btn{font-size:12px}
+.qbody{border-top:.5px solid var(--glass-line);padding:12px 18px 12px;max-height:min(52vh,460px);overflow:auto}
+.qbody:empty{display:none}
+.qq{font-size:12px;color:var(--label-2);margin:0 0 8px}
+.qfoot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:.5px solid var(--sep)}
+.qfoot .honest{flex-basis:100%;font-size:11px;color:var(--label-2);margin-bottom:2px}
+.qfoot .sp{flex:1}
+.qmsg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--label-2)}
+.qmsg .gauge{flex:1;min-width:120px}
+/* ---------- notifications + toasts ---------- */
+#notes{position:fixed;top:36px;right:10px;z-index:70;display:flex;flex-direction:column;gap:8px;width:340px;max-width:calc(100vw - 20px);pointer-events:none}
+.note{pointer-events:auto;border-radius:18px;padding:12px 12px 12px 12px;display:grid;grid-template-columns:34px 1fr 28px;gap:2px 10px;animation:noteIn .35s var(--ease);touch-action:pan-y}
+@keyframes noteIn{from{transform:translateX(30px);opacity:0}}
+.note .ni{width:34px;height:34px;border-radius:9px;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;grid-row:1/span 2}
+.note.fail .ni{background:var(--red);color:#fff}
+.note .ni svg{width:18px;height:18px}
+.note b{font-weight:600;align-self:end}
+.note .x{grid-column:3;grid-row:1;opacity:0;transition:opacity .15s}
+.note:hover .x,.note:focus-within .x{opacity:1}
+@media (hover:none){.note .x{opacity:1}}
+.note p{margin:0;grid-column:2/4;font-size:12px;color:var(--label-2);line-height:1.35}
+.note .acts{grid-column:2/4;display:flex;gap:6px;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:58px;transform:translateX(-50%);z-index:95;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:calc(100vw - 24px)}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 8px 6px 16px;border-radius:999px;animation:noteIn .3s var(--ease)}
+.toast .btn{border-radius:999px;color:var(--accent-text);font-weight:600}
+#menu{position:fixed;z-index:100;padding:5px;border-radius:12px;min-width:230px}
+#hint{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;padding:9px 18px;border-radius:999px;font-size:12px;color:var(--label);white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis}
+/* ---------- narrow screens ---------- */
+@media (max-width:640px){
+  .mbi.other,.mbd.deco{display:none}
+  .win{inset:28px 0 0 0!important;width:auto!important;height:auto!important;border-radius:0;min-width:0}
+  .tls{top:12px}
+  #pop{left:0;right:0;top:auto;bottom:0;width:auto;max-height:82vh;border-radius:22px 22px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  #pop::before{content:"";display:block;width:36px;height:5px;border-radius:3px;background:var(--fill-3);margin:0 auto 8px}
+  #qa{top:40px}
+  .qbar .pop-btn .t{display:none}
+  #notes{left:10px;width:auto}
+  .side{position:absolute;z-index:6;left:0;top:0;bottom:0;background:var(--bg)}
+  .frow{grid-template-columns:1fr}.frow>label,.frow>.lab{text-align:left}.frow .help,.err-msg{grid-column:1}
+  .mrow{grid-template-columns:1fr}.mrow .act{grid-row:auto;grid-column:1}
+  .tab{width:56px}
+  #hint{display:none}
+  .proto-fab{bottom:auto;top:2px;right:auto;left:50%;transform:translateX(-50%);height:24px}
+  .proto-panel{bottom:auto;top:34px}
+  .btn,.ibtn,.chip,.pop-btn{min-height:36px}
+}
+</style>
+<script>/*@@APPLE_JS@@*/</script>
+</head>
+<body>
+<div id="desk">
+  <header id="mb" class="glass glass-strong" role="menubar" aria-label="Menu bar">
+    <div class="mbl">
+      <button class="mbi app" role="menuitem" data-menu="splash" aria-haspopup="menu" aria-expanded="false">Splash</button>
+      <button class="mbi other" role="menuitem" data-menu="file" aria-haspopup="menu" aria-expanded="false">File</button>
+      <button class="mbi other" role="menuitem" data-menu="edit" aria-haspopup="menu" aria-expanded="false">Edit</button>
+      <button class="mbi other" role="menuitem" data-menu="view" aria-haspopup="menu" aria-expanded="false">View</button>
+      <button class="mbi other" role="menuitem" data-menu="window" aria-haspopup="menu" aria-expanded="false">Window</button>
+      <button class="mbi other" role="menuitem" data-menu="help" aria-haspopup="menu" aria-expanded="false">Help</button>
+    </div>
+    <div class="mbr">
+      <span class="mbd deco" aria-hidden="true" id="mb-wifi"></span>
+      <span class="mbd deco" aria-hidden="true" id="mb-bat"></span>
+      <button class="mbi" id="si" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="dropclip"><path d="M12 3.2c3.4 4.3 6 7.2 6 10.5a6 6 0 0 1-12 0c0-3.4 2.6-6.2 6-10.5z"/></clipPath></defs><g clip-path="url(#dropclip)"><rect id="si-fill" x="0" y="20" width="24" height="24" fill="currentColor"/></g><path d="M12 3.2c3.4 4.3 6 7.2 6 10.5a6 6 0 0 1-12 0c0-3.4 2.6-6.2 6-10.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span id="si-tps" class="num" hidden></span>
+      </button>
+      <span class="mbd deco num" aria-hidden="true" id="mb-clock"></span>
+    </div>
+  </header>
+  <div id="wins"></div>
+  <div id="notes" role="region" aria-label="Notifications" aria-live="polite"></div>
+  <section id="pop" class="glass glass-strong" role="dialog" aria-label="Splash status" hidden></section>
+  <section id="qa" class="glass glass-strong" role="dialog" aria-label="Ask Splash" hidden></section>
+  <div id="menu" class="menu glass glass-strong" role="menu" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="hint" class="glass glass-strong">Click the drop in the menu bar · <kbd>⌥ Space</kbd> to Ask Splash</div>
+</div>
+<script>/*@@SIM@@*/</script>
+<script>
+(function () {
+'use strict';
+const S = window.Sim, A = window.Apple, F = S.fmt;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ic = (n, sz, c) => A.icon(n, sz, c);
+const LSK = 'splash-e-pane';
+let storedPane = 'General'; try { storedPane = localStorage.getItem(LSK) || 'General'; } catch (e) { /* no storage */ }
+const narrow = () => innerWidth <= 640;
+const ui = { pop: false, qa: false, win: { chat: false, models: false, settings: false, help: false }, zc: 20, chatId: (S.chats[0] || {}).id || null,
+  side: innerWidth > 640, pane: storedPane, effort: 'Default', reasoning: true, pending: null, qaChat: null, undo: [], applied: JSON.stringify(S.settings),
+  pick: S.state.modelId || S.lastModel, attach: [], thinkOpen: {}, renaming: null, menu: null, front: null, startedAt: 0, ret: {} };
+const mod = () => S.activeModel() || S.model(ui.pick);
+const isBusy = (id) => S.busy(id);
+const srcName = (r) => (r.source === 'chat' ? 'Splash Chat' : r.source === 'playground' ? 'API Test' : r.source);
+
+/* ============ status item (signature: the drop fills with state) ============ */
+function level() {
+  const s = S.state;
+  if (s.phase === 'ready') return 1;
+  if (s.phase === 'starting') return Math.min(0.96, (s.stepIndex + s.progress) / Math.max(1, s.steps.length - 1));
+  if (s.phase === 'stopping') return 0.22;
+  if (s.phase === 'failed') return 0.3;
+  return 0;
+}
+function updateSI() {
+  const s = S.state, M = S.metrics.now, lv = level();
+  const y = 19.7 - lv * 16.6;
+  const r = $('#si-fill'); r.setAttribute('y', y); r.setAttribute('height', 24 - y + 1);
+  const si = $('#si'); si.dataset.ph = s.phase;
+  const live = s.phase === 'ready' && M.active > 0 && M.tps > 1;
+  const t = $('#si-tps'); t.hidden = !live; if (live) t.textContent = Math.round(M.tps);
+  let lab = 'Splash, ' + S.statusText();
+  if (s.phase === 'starting') lab += `, ${Math.round(lv * 100)} percent`;
+  if (live) lab += `, ${Math.round(M.tps)} tokens per second`;
+  si.setAttribute('aria-label', lab);
+}
+
+/* ============ generic menu (menu bar, pop-ups) ============ */
+const menuEl = $('#menu');
+function showMenu(anchor, items, opt = {}) {
+  closeMenu(true);
+  ui.menu = { anchor, items, opt, ret: opt.ret || document.activeElement };
+  menuEl.innerHTML = items.map((it, i) => it.sep ? '<hr role="separator">' :
+    `<button type="button" role="${it.radio ? 'menuitemradio' : it.check !== undefined ? 'menuitemcheckbox' : 'menuitem'}" ${it.check !== undefined ? `aria-checked="${!!it.check}"` : ''} ${it.disabled ? 'disabled' : ''} data-i="${i}" tabindex="-1"><span>${esc(it.label)}</span>${it.sc ? `<span class="sc">${it.sc}</span>` : ''}</button>`).join('');
+  menuEl.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = menuEl.offsetWidth;
+  let left = opt.right ? r.right - w : r.left; left = Math.max(8, Math.min(innerWidth - w - 8, left));
+  let top = r.bottom + (opt.gap ?? 4); const h = menuEl.offsetHeight; if (top + h > innerHeight - 8) top = Math.max(32, r.top - h - 4);
+  menuEl.style.left = left + 'px'; menuEl.style.top = top + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  if (opt.focus !== false) moveFocus(0, true);
+}
+function closeMenu(noReturn) {
+  if (!ui.menu) return;
+  const m = ui.menu; ui.menu = null; menuEl.hidden = true; menuEl.innerHTML = '';
+  if (m.anchor) m.anchor.setAttribute('aria-expanded', 'false');
+  if (!noReturn && m.ret && m.ret.focus) m.ret.focus();
+}
+function menuBtns() { return $$('button:not([disabled])', menuEl); }
+function moveFocus(d, first) {
+  const b = menuBtns(); if (!b.length) return;
+  let i = b.indexOf(document.activeElement);
+  i = first ? (d === -1 ? b.length - 1 : 0) : (i + d + b.length) % b.length;
+  b.forEach((x) => x.classList.remove('active')); b[i].focus(); b[i].classList.add('active');
+}
+menuEl.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(-1); }
+  else if (e.key === 'Home') { e.preventDefault(); moveFocus(0, true); }
+  else if (e.key === 'End') { e.preventDefault(); moveFocus(-1, true); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  else if (e.key === 'Tab') closeMenu(true);
+  else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && ui.menu && ui.menu.opt.bar) {
+    const bar = $$('.mbi[data-menu]:not([style*="none"])').filter((b) => b.offsetParent); const i = bar.indexOf(ui.menu.anchor);
+    const n = bar[(i + (e.key === 'ArrowRight' ? 1 : -1) + bar.length) % bar.length]; e.preventDefault(); openBarMenu(n);
+  }
+});
+menuEl.addEventListener('mouseover', (e) => { const b = e.target.closest('button:not([disabled])'); if (b) { $$('button', menuEl).forEach((x) => x.classList.remove('active')); b.classList.add('active'); } });
+menuEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-i]'); if (!b || !ui.menu) return;
+  const it = ui.menu.items[+b.dataset.i]; const ret = ui.menu.ret; closeMenu(true);
+  if (it.act) it.act(); if (it.keepFocus !== false && ret && document.contains(ret) && ret.focus && !ui.qa && !ui.pop) { /* focus goes to the opened surface */ }
+});
+
+/* ============ commands ============ */
+function modelItems(onPick) {
+  const items = S.models.filter((m) => m.installed).map((m) => ({ label: m.name, radio: true, check: m.id === (S.state.modelId || ui.pick), act: () => onPick(m.id) }));
+  items.push({ sep: true }, { label: 'Download More Models…', act: () => cmd.models() });
+  return items;
+}
+function pickModel(id) {
+  ui.pick = id;
+  if (S.state.phase === 'ready' && S.state.modelId !== id) { toast(`Switching to ${S.model(id).name}…`); S.switchModel(id); }
+  else if (S.state.phase === 'starting' || S.state.phase === 'stopping') toast('Wait for Splash to finish, then switch models.');
+  else if (S.state.phase === 'ready') { /* same model */ }
+  renderAll();
+}
+const cmd = {
+  ask() { openQa(); },
+  settings() { openWin('settings'); },
+  models() { openWin('models'); },
+  chat() { openWin('chat'); },
+  help() { openWin('help'); },
+  newChat() { const c = S.newChat(); ui.chatId = c.id; openWin('chat'); renderSide(); renderConv(true); setTimeout(() => { const t = $('#c-in'); if (t) t.focus(); }, 30); },
+  toggleServer() {
+    const p = S.state.phase;
+    if (p === 'ready' || p === 'starting') { S.stopServer(); toast(p === 'starting' ? 'Start cancelled' : 'Splash stopped'); }
+    else if (p === 'stopped' || p === 'failed') S.startServer(ui.pick);
+  },
+  quit() {
+    S.stopServer(); closeQa(); closePop(); Object.keys(ui.win).forEach((k) => closeWin(k, true)); closeMenu(true);
+    toast('Splash quit and the server stopped. Click the drop to open it again.');
+  },
+  closeFront() { if (ui.front && ui.win[ui.front]) closeWin(ui.front); },
+  undo() { const u = ui.undo.pop(); if (u) { u.fn(); toast(`Undid ${u.label}`); } },
+  copyLast() {
+    const c = S.chat(ui.chatId) || S.chat(ui.qaChat); if (!c) return;
+    const m = [...c.messages].reverse().find((x) => x.role === 'assistant'); if (m) S.copy(msgText(m));
+  },
+  sidebar() { ui.side = !ui.side; if (!ui.win.chat) openWin('chat'); applySide(); },
+};
+const msgText = (m) => m.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n\n');
+const hasLast = () => { const c = S.chat(ui.chatId) || S.chat(ui.qaChat); return !!(c && c.messages.some((x) => x.role === 'assistant' && msgText(x))); };
+const MENUS = {
+  splash: () => [
+    { label: 'About Splash', act: () => toast('Splash prototype · simulated engine, illustrative numbers') }, { sep: true },
+    { label: 'Settings…', sc: '⌘,', act: cmd.settings }, { sep: true },
+    { label: S.state.phase === 'ready' ? 'Stop Server' : S.state.phase === 'starting' ? 'Cancel Start' : 'Start Server', sc: '⌘R', disabled: S.state.phase === 'stopping', act: cmd.toggleServer }, { sep: true },
+    { label: 'Quit Splash', sc: '⌘Q', act: cmd.quit }],
+  file: () => [
+    { label: 'New Chat', sc: '⌘N', act: cmd.newChat }, { label: 'Ask Splash…', sc: '⌥Space', act: cmd.ask }, { sep: true },
+    { label: 'Models…', sc: '⇧⌘M', act: cmd.models }, { sep: true },
+    { label: 'Close Window', sc: '⌘W', disabled: !Object.values(ui.win).some(Boolean), act: cmd.closeFront }],
+  edit: () => [
+    { label: ui.undo.length ? `Undo ${ui.undo[ui.undo.length - 1].label}` : 'Undo', sc: '⌘Z', disabled: !ui.undo.length, act: cmd.undo }, { sep: true },
+    { label: 'Copy', sc: '⌘C', disabled: !String(getSelection()).length, act: () => document.execCommand('copy') },
+    { label: 'Copy Last Response', sc: '⇧⌘C', disabled: !hasLast(), act: cmd.copyLast }],
+  view: () => [
+    { label: ui.side ? 'Hide Chat Sidebar' : 'Show Chat Sidebar', sc: '⌃⌘S', act: cmd.sidebar },
+    { label: 'Reasoning', check: ui.reasoning, act: () => { ui.reasoning = !ui.reasoning; renderComposer(); } }, { sep: true },
+    { label: 'Show Status Popover', act: () => openPop() }],
+  window: () => [
+    { label: 'Splash Chat', sc: '⌘1', check: ui.win.chat, act: cmd.chat }, { label: 'Models', check: ui.win.models, act: cmd.models },
+    { label: 'Settings', check: ui.win.settings, act: cmd.settings }, { sep: true },
+    { label: 'Minimize', sc: '⌘M', disabled: true }, { label: 'Zoom', disabled: true }],
+  help: () => [
+    { label: 'Keyboard Shortcuts', act: cmd.help }, { label: 'Splash Help', act: () => toast('Splash serves OpenAI- and Anthropic-style APIs on this Mac.') }],
+};
+function openBarMenu(btn) { closePopSoft(); showMenu(btn, MENUS[btn.dataset.menu](), { bar: true, ret: btn }); }
+$('#mb').addEventListener('click', (e) => {
+  const b = e.target.closest('.mbi[data-menu]'); if (!b) return;
+  if (ui.menu && ui.menu.anchor === b) closeMenu(); else openBarMenu(b);
+});
+$('#mb').addEventListener('mouseover', (e) => { const b = e.target.closest('.mbi[data-menu]'); if (b && ui.menu && ui.menu.opt.bar && ui.menu.anchor !== b) openBarMenu(b); });
+$('#mb').addEventListener('keydown', (e) => {
+  const b = e.target.closest('.mbi[data-menu]');
+  if (b && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBarMenu(b); }
+  else if (b && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const bar = $$('.mbi[data-menu]').filter((x) => x.offsetParent); const n = bar[(bar.indexOf(b) + (e.key === 'ArrowRight' ? 1 : -1) + bar.length) % bar.length]; e.preventDefault(); n.focus(); }
+});
+
+/* ============ toasts + notifications ============ */
+function toast(text, opt = {}) {
+  const el = document.createElement('div'); el.className = 'toast glass glass-strong';
+  el.innerHTML = `<span>${esc(text)}</span>${opt.undo ? '<button class="btn plain" type="button">Undo</button>' : ''}`;
+  $('#toast').appendChild(el);
+  const kill = () => el.remove();
+  if (opt.undo) el.querySelector('button').onclick = () => { opt.undo(); kill(); };
+  setTimeout(kill, opt.ttl || (opt.undo ? 7000 : 3200));
+}
+function pushUndo(label, fn) { ui.undo.push({ label, fn }); if (ui.undo.length > 10) ui.undo.shift(); }
+function notify({ title, body, icon = 'drop', fail = false, actions = [], ttl = 6500 }) {
+  const el = document.createElement('div'); el.className = 'note glass glass-strong' + (fail ? ' fail' : ''); el.setAttribute('role', 'group'); el.setAttribute('aria-label', title);
+  el.innerHTML = `<span class="ni">${ic(icon)}</span><b>${esc(title)}</b><button class="ibtn x" type="button" aria-label="Dismiss notification">${ic('xmark')}</button><p>${esc(body)}</p>${actions.length ? `<div class="acts">${actions.map((a, i) => `<button class="btn" type="button" data-a="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}`;
+  $('#notes').appendChild(el);
+  let timer = setTimeout(kill, ttl); function kill() { clearTimeout(timer); el.remove(); }
+  el.addEventListener('mouseenter', () => clearTimeout(timer)); el.addEventListener('mouseleave', () => { timer = setTimeout(kill, 2500); });
+  el.querySelector('.x').onclick = kill;
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) { actions[+b.dataset.a].fn(); kill(); } });
+  let sx = null; // swipe right to dismiss
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; sx = e.clientX; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => { if (sx !== null) el.style.transform = `translateX(${Math.max(0, e.clientX - sx)}px)`; });
+  el.addEventListener('pointerup', (e) => { if (sx === null) return; if (e.clientX - sx > 70) kill(); else el.style.transform = ''; sx = null; });
+  return el;
+}
+S.on('toast', (t) => { if (/^Copied/.test(t.text) || t.kind === 'warn') toast(t.text); else notify({ title: 'Model Ready to Serve', body: t.text, icon: 'download' }); });
+
+/* ============ popover ============ */
+function openPop() {
+  closeMenu(true); closeQaSoft(); ui.pop = true; const p = $('#pop'); p.hidden = false; $('#si').setAttribute('aria-expanded', 'true'); ui.ret.pop = document.activeElement;
+  p.innerHTML = `<div class="pp-head" id="pp-head"></div><div class="pp-main" id="pp-main"></div>
+    <div class="pp-sec"><h3><span id="pp-rh">Recent Requests</span><span class="num" id="pp-rc"></span></h3><div id="pp-reqs"></div></div>
+    <div class="pp-sec" style="padding-bottom:0"><div class="pp-acts" role="menu" aria-label="Splash actions" id="pp-acts">
+      <button type="button" role="menuitem" data-act="ask">${ic('sparkles')}Ask Splash…<span class="sc">⌥ Space</span></button>
+      <button type="button" role="menuitem" data-act="chat">${ic('bubble')}Open Chat Window<span class="sc">⌘ 1</span></button>
+      <button type="button" role="menuitem" data-act="models">${ic('cube')}Models…<span class="sc">⇧ ⌘ M</span></button>
+      <button type="button" role="menuitem" data-act="settings">${ic('sliders')}Settings…<span class="sc">⌘ ,</span></button>
+      <button type="button" role="menuitem" data-act="quit">${ic('power')}Quit Splash<span class="sc">⌘ Q</span></button></div></div>
+    <div class="pp-api">${ic('link', 14)}<code id="pp-url"></code><button class="btn plain" type="button" data-act="copy-url" aria-label="Copy API address">Copy</button></div>`;
+  renderPop(); placePop(); const f = $('#pp-main .btn, #pp-head .pop-btn'); if (f) f.focus({ preventScroll: true });
+}
+function placePop() { if (narrow()) return; const r = $('#si').getBoundingClientRect(); const p = $('#pop'); p.style.right = Math.max(8, innerWidth - r.right - 4) + 'px'; }
+function closePop(noReturn) { if (!ui.pop) return; ui.pop = false; $('#pop').hidden = true; $('#si').setAttribute('aria-expanded', 'false'); if (!noReturn) { const r = ui.ret.pop; if (r && r.focus && document.contains(r)) r.focus(); } }
+function closePopSoft() { closePop(true); }
+function keepFocus(region, fn) {
+  const a = document.activeElement, key = a && region.contains(a) ? a.dataset.fk : null; fn();
+  if (key) { const n = region.querySelector(`[data-fk="${key}"]`); if (n) n.focus({ preventScroll: true }); }
+}
+function renderPop() {
+  if (!ui.pop) return;
+  const s = S.state, m = mod();
+  keepFocus($('#pp-head'), () => {
+    const stat = s.phase === 'ready' ? `Ready · ${S.settings.lanes} lanes · ${F.ctx(s.ctx)} context` : S.statusText();
+    $('#pp-head').innerHTML = `<div class="pp-top"><button class="pop-btn" type="button" data-act="pop-model" data-fk="pm" aria-haspopup="menu" aria-expanded="false" aria-label="Model: ${esc(m.name)}. Choose model"><span class="t">${esc(m.name)}</span>${ic('chev-updown')}</button></div>
+      <div class="pp-stat"><span class="status-dot ${s.phase}"></span><span>${esc(stat)}</span></div>`;
+  });
+  const main = $('#pp-main');
+  keepFocus(main, () => { main.innerHTML = mainHTML(s, m); });
+  $('#pp-url').textContent = `http://127.0.0.1:${S.settings.port}/v1`;
+  renderReqs(); updateLive();
+}
+function mainHTML(s, m) {
+  if (s.phase === 'starting') {
+    const steps = s.steps.map((n, i) => `<li class="${i < s.stepIndex ? 'done' : i === s.stepIndex ? 'act' : ''}"><span class="mk">${i < s.stepIndex ? ic('check') : i === s.stepIndex ? '<span class="spinner" aria-hidden="true"></span>' : ''}</span>${esc(n)}</li>`).join('');
+    return `<ol class="steps" aria-label="Start progress">${steps}</ol>
+      <div class="gauge" role="progressbar" aria-label="${esc(s.steps[s.stepIndex] || 'Starting')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(s.progress * 100)}"><i data-m="prog" style="width:${s.progress * 100}%"></i></div>
+      <div class="pp-sub"><span data-m="label">${esc(s.label)}</span><button class="btn plain" type="button" data-act="stop" data-fk="stop">Cancel</button></div>`;
+  }
+  if (s.phase === 'stopping') return `<div class="pp-sub"><span><span class="spinner"></span>&nbsp; Stopping…</span></div>`;
+  if (s.phase === 'failed') {
+    const e = s.error || {}, r = s.remedy;
+    return `<div class="pp-err" role="alert">${ic('alert')}<div><b>Splash Couldn’t Start</b><p>${esc(e.message || 'Something went wrong while loading the model.')}</p></div></div>
+      <div style="display:flex;gap:8px"><button class="btn prominent big" type="button" data-act="fix" data-fk="fix" style="flex:1">${esc(r ? r.title : 'Try Again')}</button><button class="btn big" type="button" data-act="start" style="width:auto">Try Again</button></div>`;
+  }
+  if (s.phase === 'ready') {
+    const plan = S.plan(m.id); const M = S.metrics.now;
+    return `<div class="pp-speed"><div><span class="big-num num" data-m="tps">—</span><span class="u" id="pp-tpsu">tokens per second</span></div><div class="acc" data-m="acc">Waiting for requests</div></div>
+      <div class="meter"><div class="l"><span>Memory</span><span><b class="num" data-m="memv">0 GB</b> of ${plan.budget} GB</span></div><div class="gauge2" role="meter" aria-label="Memory in use" aria-valuemin="0" aria-valuemax="${plan.budget}" aria-valuenow="0" data-m="memg"><i style="width:0"></i><i style="width:0"></i></div></div>
+      <div class="meter"><div class="l"><span>Context in use</span><span><b class="num" data-m="ctxv">0</b> of ${F.ctx(s.ctx)} tokens</span></div><div class="gauge" role="meter" aria-label="Context in use" aria-valuemin="0" aria-valuemax="${s.ctx}" aria-valuenow="0"><i data-m="ctxg" style="width:0"></i></div></div>
+      <button class="btn big" type="button" data-act="stop" data-fk="stop">${ic('power', 14)}Stop Server</button>`;
+  }
+  const plan = S.plan(m.id);
+  return `<button class="btn prominent big" type="button" data-act="start" data-fk="start">${ic('play', 13)}Start ${esc(m.name)}</button>
+    <p class="pp-note">${plan.fits ? `Needs about ${plan.needGB.toFixed(0)} GB of the ${plan.budget} GB Splash can use, with a ${F.ctx(plan.ctx)}-token context.` : `${esc(m.name)} needs about ${plan.needGB.toFixed(0)} GB but Splash can use ${plan.budget} GB. Choose a smaller model or raise Max Memory in Settings.`}</p>`;
+}
+function ctxInUse() { return S.requests.filter((r) => ['queued', 'prefill', 'decode'].includes(r.status)).reduce((t, r) => t + r.promptTokens + r.outTokens, 0); }
+function updateLive() {
+  if (!ui.pop) return;
+  const s = S.state, M = S.metrics.now, set = (k, v) => { const n = $(`#pop [data-m="${k}"]`); if (n) n.textContent = v; };
+  if (s.phase === 'starting') { const p = $('#pop [data-m="prog"]'); if (p) { p.style.width = s.progress * 100 + '%'; p.parentNode.setAttribute('aria-valuenow', Math.round(s.progress * 100)); } set('label', s.label); }
+  if (s.phase === 'ready') {
+    const live = M.active > 0 && M.tps > 1;
+    set('tps', live ? Math.round(M.tps) : '—');
+    set('acc', live ? `${Math.round(M.accept * 100)}% of draft accepted\n${M.perCycle.toFixed(1)} tokens per step` : 'Waiting for requests');
+    const plan = S.plan(mod().id), w = Math.min(plan.budget, M.weightsGB), kv = Math.min(plan.budget - w, M.kvGB + 1.3);
+    set('memv', `${M.memGB.toFixed(1)} GB`);
+    const g = $('#pop [data-m="memg"]'); if (g) { g.children[0].style.width = (w / plan.budget) * 100 + '%'; g.children[1].style.width = (kv / plan.budget) * 100 + '%'; g.setAttribute('aria-valuenow', M.memGB.toFixed(1)); }
+    const c = ctxInUse(); set('ctxv', F.ctx(c) === '0' ? '0' : c >= 1024 ? F.ctx(c) : String(c));
+    const cg = $('#pop [data-m="ctxg"]'); if (cg) { cg.style.width = Math.min(100, (c / Math.max(1, s.ctx)) * 100) + '%'; cg.parentNode.setAttribute('aria-valuenow', c); }
+    const a = $('#pop [data-m="acc"]'); if (a) a.style.whiteSpace = 'pre-line';
+  }
+  $$('#pp-reqs [data-live]').forEach((n) => { const r = S.requests.find((x) => x.id === n.dataset.live); if (r) n.textContent = reqStat(r); });
+}
+function reqStat(r) {
+  if (r.status === 'queued') return 'Queued'; if (r.status === 'prefill') return 'Reading prompt';
+  if (r.status === 'decode') { const secs = Math.max(0.2, ((Date.now() - r.startedAt) * S.proto.speed - r.ttft) / 1000); return `${F.tps(r.outTokens / secs)} tok/s`; }
+  if (r.status === 'done') return `${r.outTokens} tokens · ${F.tps(r.tps)} tok/s`;
+  if (r.status === 'stopped') return 'Stopped'; return r.error ? 'Failed' : 'Failed';
+}
+function renderReqs() {
+  if (!ui.pop) return;
+  const list = S.requests.slice(0, 5), box = $('#pp-reqs');
+  $('#pp-rc').textContent = S.requests.some((r) => ['queued', 'prefill', 'decode'].includes(r.status)) ? `${S.requests.filter((r) => ['queued', 'prefill', 'decode'].includes(r.status)).length} running` : '';
+  keepFocus(box, () => {
+    box.innerHTML = list.length ? list.map((r) => {
+      const act = ['queued', 'prefill', 'decode'].includes(r.status);
+      return `<div class="rq"><div class="a"><b>${esc(srcName(r))}</b><small>${esc(r.route)}</small></div><span class="v ${r.status === 'decode' ? 'live' : r.status === 'error' ? 'bad' : ''}" data-live="${r.id}">${esc(reqStat(r))}</span>${act ? `<button class="ibtn" type="button" data-act="req-stop" data-id="${r.id}" data-fk="rq-${r.id}" aria-label="Stop request from ${esc(srcName(r))}">${ic('stop')}</button>` : '<span style="width:28px"></span>'}</div>`;
+    }).join('') : `<p class="pp-empty">No requests yet. Apps that use ${esc('http://127.0.0.1:' + S.settings.port)} will appear here.</p>`;
+  });
+}
+$('#pop').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+  if (a === 'start') S.startServer(ui.pick);
+  else if (a === 'stop') { const was = S.state.phase; S.stopServer(); if (was === 'ready') toast('Splash stopped'); }
+  else if (a === 'fix') S.applyRemedy();
+  else if (a === 'req-stop') S.cancelRequest(b.dataset.id);
+  else if (a === 'copy-url') S.copy(`http://127.0.0.1:${S.settings.port}/v1`);
+  else if (a === 'pop-model') showMenu(b, modelItems(pickModel), { ret: b });
+  else { const fn = { ask: cmd.ask, chat: cmd.chat, models: cmd.models, settings: cmd.settings, quit: cmd.quit }[a]; if (fn) { closePop(true); fn(); } }
+});
+$('#pop').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !ui.menu) { e.stopPropagation(); closePop(); return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest('#pp-acts')) {
+    e.preventDefault(); const b = $$('#pp-acts button'); const i = b.indexOf(document.activeElement); b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length].focus();
+  }
+});
+$('#si').addEventListener('click', () => { closeMenu(true); ui.pop ? closePop() : openPop(); });
+
+/* ============ shared message rendering ============ */
+function partsHTML(m) {
+  let h = '';
+  m.parts.forEach((p, i) => {
+    if (p.type === 'thinking') { const k = m.id + ':' + i; h += `<details class="think" data-k="${k}" ${ui.thinkOpen[k] ? 'open' : ''}><summary>${p.done ? `Thought for ${Math.max(1, Math.round(F.tokens(p.text) / 60))} s` : '<span class="shim">Thinking…</span>'}</summary><div>${esc(p.text)}</div></details>`; }
+    else if (p.type === 'tool') h += `<div class="tool">${ic('wrench', 14)}<b>${esc(p.name)}</b><code>${esc(JSON.stringify(p.args))}</code><span style="margin-left:auto;color:var(--label-2)">${p.status === 'running' ? 'Running…' : p.status === 'done' ? 'Done' : 'Stopped'}</span>${p.result ? `<pre class="res">${esc(p.result)}</pre>` : ''}</div>`;
+    else h += `<div class="prose">${S.md(p.text)}</div>`;
+  });
+  if (m.status === 'prefill' && !m.parts.length) { const r = S.requests.find((x) => x.msg === m); h += `<div class="shim">Reading ${r ? F.num(r.promptTokens) : ''} tokens${r && r.cached ? ` (${F.num(r.cached)} cached)` : ''}…</div>`; }
+  else if (m.status === 'streaming' && m.parts.length && m.parts[m.parts.length - 1].type === 'tool') h += '<div class="shim">Working…</div>';
+  if (m.status === 'stopped') h += '<div style="color:var(--label-2);font-size:12px">Stopped. Retry to generate it again.</div>';
+  if (m.error) h += `<div style="color:var(--red-text);font-size:12px">${esc(m.error)}. Start Splash and retry.</div>`;
+  return h;
+}
+document.addEventListener('toggle', (e) => { const d = e.target; if (d.matches && d.matches('details.think')) ui.thinkOpen[d.dataset.k] = d.open; }, true);
+S.bindCopy(document.body);
+
+/* ============ windows ============ */
+const WIN = {
+  chat: { title: 'Splash Chat', pos: () => [Math.max(8, innerWidth * 0.04), 52] },
+  models: { title: 'Models', pos: () => [Math.max(8, innerWidth * 0.36), 84] },
+  settings: { title: 'General', pos: () => [Math.max(8, innerWidth * 0.24), 62] },
+  help: { title: 'Keyboard Shortcuts', pos: () => [Math.max(8, innerWidth * 0.52), 110] },
+};
+const tls = (id, zoomable, dimmed) => `<div class="tls"><button class="tl close" type="button" aria-label="Close ${WIN[id].title}" data-act="win-close" data-w="${id}"></button><button class="tl min" type="button" aria-label="Minimize" aria-disabled="true" tabindex="-1"></button><button class="tl max" type="button" aria-label="${zoomable ? 'Zoom' : 'Zoom (unavailable)'}" ${zoomable ? 'data-act="win-zoom" data-w="' + id + '"' : 'aria-disabled="true" tabindex="-1"'}></button></div>`;
+const wins = $('#wins');
+wins.insertAdjacentHTML('beforeend', `
+<section class="win" id="w-chat" role="dialog" aria-label="Splash Chat" hidden>${tls('chat', true)}
+  <div class="cw">
+    <aside class="side glass drag" id="c-side"><h3>Chats</h3><div id="c-list" role="list" aria-label="Chats"></div></aside>
+    <div class="cmain-wrap">
+      <div class="wbar glass glass-strong drag" id="c-bar"></div>
+      <div class="cscroll" id="c-scroll" tabindex="-1"><div id="c-conv" aria-live="off"></div></div>
+      <div id="c-banner"></div>
+      <div class="cmp-wrap"><div class="cmp glass glass-strong" id="c-cmp"></div></div>
+    </div>
+  </div>
+</section>
+<section class="win" id="w-models" role="dialog" aria-label="Models" hidden>${tls('models', true)}
+  <div class="wbar glass glass-strong drag"><span class="wtitle center">Models</span></div>
+  <div class="mlist" id="m-list"></div>
+</section>
+<section class="win" id="w-settings" role="dialog" aria-label="Settings" hidden>${tls('settings', false)}
+  <div class="wbar sbar glass glass-strong drag"><div class="wrow"><span class="wtitle center" id="s-title">General</span></div><div class="tabs" role="tablist" aria-label="Settings panes" id="s-tabs"></div></div>
+  <div id="s-pane"></div>
+</section>
+<section class="win" id="w-help" role="dialog" aria-label="Keyboard Shortcuts" hidden>${tls('help', false)}
+  <div class="wbar glass glass-strong drag"><span class="wtitle center">Keyboard Shortcuts</span></div>
+  <div class="hlp"><p>Use ⌘ on a Mac. Some shortcuts are reserved by your browser; every command is also in the menu bar.</p>
+    <table class="kt"><tbody><tr><td>Ask Splash</td><td>⌥ Space</td></tr><tr><td>Settings</td><td>⌘ ,</td></tr><tr><td>Start or stop the server</td><td>⌘ R</td></tr><tr><td>New chat</td><td>⌘ N</td></tr><tr><td>Chat window</td><td>⌘ 1</td></tr><tr><td>Models</td><td>⇧ ⌘ M</td></tr><tr><td>Undo</td><td>⌘ Z</td></tr><tr><td>Dismiss popover or Ask Splash</td><td>Esc</td></tr></tbody></table></div>
+</section>`);
+const winEl = (id) => $('#w-' + id);
+function openWin(id) {
+  closeMenu(true);
+  const el = winEl(id), first = !el.dataset.placed;
+  if (first) { const [x, y] = WIN[id].pos(); el.style.left = x + 'px'; el.style.top = y + 'px'; el.dataset.placed = '1'; }
+  ui.ret[id] = document.activeElement;
+  ui.win[id] = true; el.hidden = false; focusWin(id); $('#hint').hidden = true;
+  if (id === 'chat') { if (!S.chat(ui.chatId)) ui.chatId = (S.chats[0] || S.newChat()).id; applySide(); renderSide(); renderBar(); renderConv(true); renderComposer(); }
+  if (id === 'models') renderModels();
+  if (id === 'settings') renderSettings();
+  const f = el.querySelector('#c-in') || el.querySelector('.tab[aria-selected="true"]') || el.querySelector('#m-list button') || el.querySelector('.tl.close'); if (f) setTimeout(() => f.focus({ preventScroll: true }), 20);
+}
+function closeWin(id, quiet) {
+  if (!ui.win[id]) return; ui.win[id] = false; winEl(id).hidden = true; winEl(id).classList.remove('zoom');
+  if (ui.front === id) ui.front = Object.keys(ui.win).find((k) => ui.win[k]) || null; refreshFront();
+  const r = ui.ret[id]; if (!quiet && r && document.contains(r) && r.focus && r !== document.body) r.focus();
+}
+function focusWin(id) { ui.front = id; winEl(id).style.zIndex = ++ui.zc; refreshFront(); }
+function refreshFront() { Object.keys(ui.win).forEach((k) => winEl(k).classList.toggle('inactive', k !== ui.front)); }
+wins.addEventListener('pointerdown', (e) => {
+  const w = e.target.closest('.win'); if (!w) return; const id = w.id.slice(2); if (ui.front !== id) focusWin(id);
+  const d = e.target.closest('.drag'); if (!d || narrow() || w.classList.contains('zoom') || e.target.closest('button,input,select,textarea,a,[role=tab]')) return;
+  const ox = e.clientX - w.offsetLeft, oy = e.clientY - w.offsetTop;
+  const mv = (ev) => { w.style.left = Math.max(-w.offsetWidth + 80, Math.min(innerWidth - 80, ev.clientX - ox)) + 'px'; w.style.top = Math.max(30, Math.min(innerHeight - 40, ev.clientY - oy)) + 'px'; };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+wins.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+  if (a === 'win-close') closeWin(b.dataset.w);
+  else if (a === 'win-zoom') winEl(b.dataset.w).classList.toggle('zoom');
+});
+
+/* ============ chat window ============ */
+function applySide() { const sd = $('#c-side'); sd.style.display = ui.side ? '' : 'none'; $('#c-bar').classList.toggle('pad', !ui.side); if (ui.win.chat) renderBar(); }
+function renderBar() {
+  const c = S.chat(ui.chatId), m = mod();
+  $('#c-bar').classList.toggle('pad', !ui.side);
+  $('#c-bar').innerHTML = `<button class="ibtn" type="button" data-act="c-side" aria-label="${ui.side ? 'Hide' : 'Show'} sidebar" aria-pressed="${ui.side}">${ic('sidebar')}</button>
+    <span class="wtitle">${esc(c ? c.title : 'Splash Chat')}</span>
+    <button class="pop-btn" type="button" data-act="c-model" aria-haspopup="menu" aria-expanded="false" aria-label="Model: ${esc(m.name)}. Choose model"><span class="status-dot ${S.state.phase}"></span><span class="t">${esc(m.name)}</span>${ic('chev-updown')}</button>
+    <button class="ibtn" type="button" data-act="c-new" aria-label="New Chat" title="New Chat (⌘N)">${ic('compose')}</button>`;
+}
+function renderSide() {
+  if (!ui.win.chat) return;
+  const list = S.chats.slice().sort((a, b) => b.updated - a.updated), box = $('#c-list');
+  keepFocus(box, () => {
+    box.innerHTML = list.length ? list.map((c) => c.id === ui.renaming
+      ? `<div class="crow sel"><input class="field" id="c-ren" value="${esc(c.title)}" aria-label="Chat name" data-id="${c.id}"></div>`
+      : `<div class="crow ${c.id === ui.chatId ? 'sel' : ''}" role="listitem"><button class="cmain" type="button" data-act="c-sel" data-id="${c.id}" data-fk="s-${c.id}" ${c.id === ui.chatId ? 'aria-current="true"' : ''}><b>${esc(c.title)}</b><small>${isBusy(c.id) ? 'Generating…' : F.ago(c.updated)}</small></button><button class="ibtn" type="button" data-act="c-ren" data-id="${c.id}" aria-label="Rename ${esc(c.title)}">${ic('pencil')}</button><button class="ibtn" type="button" data-act="c-del" data-id="${c.id}" aria-label="Delete ${esc(c.title)}">${ic('trash')}</button></div>`).join('')
+      : '<p class="pp-empty" style="padding:8px 10px">No chats yet. Choose New Chat to start one.</p>';
+  });
+  const ri = $('#c-ren'); if (ri && document.activeElement !== ri) { ri.focus(); ri.select(); }
+}
+const SUGGEST = ['Explain speculative decoding', 'Write a Python function for top words', 'Read the README with a tool'];
+function msgHTML(m, last) {
+  if (m.role === 'user') return `<div class="um" data-mid="${m.id}"><div class="ub">${(m.images || []).map((s) => `<img src="${s}" alt="Attached image">`).join('')}${esc(m.parts[0].text)}</div></div>`;
+  return `<div class="am" data-mid="${m.id}"><div class="mbody">${partsHTML(m)}</div><div class="mmeta" data-meta>${metaHTML(m, last)}</div></div>`;
+}
+function metaHTML(m, last) {
+  if (m.status === 'streaming' || m.status === 'prefill') return '';
+  const st = m.stats;
+  return `<button class="ibtn" type="button" data-act="m-copy" data-id="${m.id}" aria-label="Copy response">${ic('copy')}</button>${last ? `<button class="ibtn" type="button" data-act="m-retry" aria-label="Retry response">${ic('refresh')}</button>` : ''}<button class="ibtn" type="button" data-act="m-del" data-id="${m.id}" aria-label="Delete response">${ic('trash')}</button>${st ? `<span class="stat num">${F.tps(st.tps)} tokens per second · ${F.ms(st.ttft)} to first token</span>` : ''}`;
+}
+function renderConv(full) {
+  if (!ui.win.chat) return; const c = S.chat(ui.chatId), box = $('#c-conv'); if (!c) return;
+  if (!c.messages.length) {
+    box.innerHTML = `<div class="cempty"><h2>What can I help with?</h2><span>Answers are generated on this Mac by ${esc(mod().name)}. Nothing leaves your machine.</span><div class="chips">${SUGGEST.map((t) => `<button class="chip" type="button" data-act="c-suggest">${esc(t)}</button>`).join('')}</div></div>`; return;
+  }
+  const sc = $('#c-scroll'), stick = full || sc.scrollTop + sc.clientHeight > sc.scrollHeight - 60;
+  box.innerHTML = c.messages.map((m, i) => msgHTML(m, i === c.messages.length - 1)).join('');
+  if (stick) sc.scrollTop = sc.scrollHeight;
+}
+let patchRaf = 0, patchQ = new Set();
+function patchMsg(chatId, msg) {
+  patchQ.add(msg); if (patchRaf) return;
+  patchRaf = requestAnimationFrame(() => {
+    patchRaf = 0; const q = [...patchQ]; patchQ.clear();
+    q.forEach((m) => {
+      if (ui.win.chat && chatId === ui.chatId || (ui.win.chat && S.chat(ui.chatId) && S.chat(ui.chatId).messages.includes(m))) {
+        const el = $(`#c-conv [data-mid="${m.id}"]`), c = S.chat(ui.chatId);
+        if (!el || $('#c-conv .cempty')) renderConv(true);
+        else if (m.role === 'assistant') {
+          const sc = $('#c-scroll'), stick = sc.scrollTop + sc.clientHeight > sc.scrollHeight - 60, last = c.messages[c.messages.length - 1] === m;
+          keepFocus(el, () => { el.querySelector('.mbody').innerHTML = partsHTML(m); el.querySelector('[data-meta]').innerHTML = metaHTML(m, last); });
+          if (stick) sc.scrollTop = sc.scrollHeight;
+        }
+      }
+      patchQa(m);
+    });
+    renderComposer(true); renderSide();
+  });
+}
+function renderComposer(light) {
+  if (!ui.win.chat) return;
+  const ready = S.isReady(), busy = isBusy(ui.chatId), m = mod(), cmp = $('#c-cmp');
+  const ban = $('#c-banner'), s = S.state;
+  ban.innerHTML = ready ? '' : s.phase === 'starting' ? `<div class="banner"><span class="spinner"></span><span class="grow">${esc(s.label)}</span></div>`
+    : s.phase === 'failed' ? `<div class="banner err" role="alert">${ic('alert', 16)}<span class="grow">Splash couldn’t start. ${esc((s.error || {}).message || '')}</span><button class="btn" type="button" data-act="c-fix">${esc(s.remedy ? s.remedy.title : 'Try Again')}</button></div>`
+    : `<div class="banner"><span class="grow">Splash is stopped. Start ${esc(m.name)} to chat.</span><button class="btn prominent" type="button" data-act="c-start">Start ${esc(m.name)}</button></div>`;
+  const ta = $('#c-in'); const val = ta ? ta.value : '';
+  if (light && ta) { $('#c-send') && updateSend(); return; }
+  cmp.innerHTML = `${ui.attach.length ? `<div class="thumbs">${ui.attach.map((u, i) => `<div class="thumb"><img src="${u}" alt="Attachment ${i + 1}"><button type="button" data-act="c-unatt" data-i="${i}" aria-label="Remove attachment ${i + 1}">${ic('xmark')}</button></div>`).join('')}</div>` : ''}
+    <textarea id="c-in" rows="1" aria-label="Message" placeholder="${ready ? 'Message ' + esc(m.name) : 'Start Splash to chat'}"></textarea>
+    <div class="row"><button class="ibtn" type="button" data-act="c-attach" aria-label="Attach image" title="Attach image">${ic('photo')}</button>
+    <button class="ibtn" type="button" data-act="c-reason" aria-pressed="${ui.reasoning && m.thinking}" aria-label="Reasoning" title="${m.thinking ? 'Reasoning' : esc(m.name) + ' decides for itself when to think'}" ${m.thinking ? '' : 'disabled'}>${ic('bulb')}</button><span class="sp"></span>
+    <button class="send" id="c-send" type="button" data-act="c-send"></button></div><input type="file" id="c-file" accept="image/*" hidden>`;
+  const t = $('#c-in'); t.value = val; updateSend();
+}
+function updateSend() {
+  const b = $('#c-send'); if (!b) return; const busy = isBusy(ui.chatId), has = $('#c-in').value.trim() || ui.attach.length;
+  b.innerHTML = busy ? ic('stop') : ic('arrow-up'); b.setAttribute('aria-label', busy ? 'Stop generating' : 'Send message'); b.dataset.act = busy ? 'c-stop' : 'c-send'; b.disabled = !busy && (!has || !S.isReady());
+}
+function chatSend() {
+  const ta = $('#c-in'), text = ta.value.trim(); if ((!text && !ui.attach.length) || isBusy(ui.chatId)) return;
+  if (!S.isReady()) { toast('Start Splash first, then send your message.'); return; }
+  const r = S.send(ui.chatId, { text, images: ui.attach.slice(), reasoning: ui.reasoning && !!mod().thinking });
+  if (r) { ta.value = ''; ta.style.height = ''; ui.attach = []; renderComposer(); renderSide(); renderBar(); renderConv(true); }
+}
+$('#w-chat').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id;
+  if (a === 'c-side') cmd.sidebar();
+  else if (a === 'c-new') cmd.newChat();
+  else if (a === 'c-sel') { ui.chatId = id; if (narrow()) ui.side = false; applySide(); renderSide(); renderBar(); renderConv(true); renderComposer(); }
+  else if (a === 'c-ren') { ui.renaming = id; renderSide(); }
+  else if (a === 'c-del') {
+    const c = S.chat(id), idx = S.chats.indexOf(c); S.deleteChat(id); if (ui.chatId === id) ui.chatId = (S.chats[0] || {}).id || null;
+    const undo = () => { S.chats.splice(idx, 0, c); S.emit('chats', S.chats); ui.chatId = c.id; renderSide(); renderBar(); renderConv(true); };
+    pushUndo('Delete Chat', undo); toast(`Deleted “${c.title}”`, { undo: () => { ui.undo.pop(); undo(); } });
+    if (!ui.chatId) ui.chatId = S.newChat().id; renderSide(); renderBar(); renderConv(true); renderComposer();
+  }
+  else if (a === 'c-model') showMenu(b, modelItems(pickModel), { ret: b });
+  else if (a === 'c-suggest') { const t = $('#c-in'); t.value = b.textContent; updateSend(); chatSend(); }
+  else if (a === 'c-attach') $('#c-file').click();
+  else if (a === 'c-unatt') { ui.attach.splice(+b.dataset.i, 1); renderComposer(); }
+  else if (a === 'c-reason') { ui.reasoning = !ui.reasoning; b.setAttribute('aria-pressed', ui.reasoning); }
+  else if (a === 'c-send') chatSend();
+  else if (a === 'c-stop') { S.stop(ui.chatId); }
+  else if (a === 'c-start') S.startServer(ui.pick);
+  else if (a === 'c-fix') S.applyRemedy();
+  else if (a === 'm-copy') { const m = S.chat(ui.chatId).messages.find((x) => x.id === id); if (m) S.copy(msgText(m)); }
+  else if (a === 'm-retry') { S.regenerate(ui.chatId); renderConv(true); }
+  else if (a === 'm-del') { const c = S.chat(ui.chatId), i = c.messages.findIndex((x) => x.id === id), m = c.messages[i]; S.deleteMessage(c.id, id); const undo = () => { c.messages.splice(i, 0, m); renderConv(true); }; pushUndo('Delete Response', undo); toast('Response deleted', { undo: () => { ui.undo.pop(); undo(); } }); renderConv(true); }
+});
+$('#w-chat').addEventListener('change', (e) => {
+  if (e.target.id !== 'c-file' || !e.target.files[0]) return; const f = e.target.files[0], rd = new FileReader();
+  rd.onload = () => { ui.attach.push(rd.result); renderComposer(); }; rd.readAsDataURL(f);
+});
+$('#w-chat').addEventListener('input', (e) => { if (e.target.id === 'c-in') { e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; updateSend(); } });
+$('#w-chat').addEventListener('keydown', (e) => {
+  if (e.target.id === 'c-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+  if (e.target.id === 'c-ren') {
+    if (e.key === 'Enter') { S.renameChat(e.target.dataset.id, e.target.value); ui.renaming = null; renderSide(); renderBar(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); ui.renaming = null; renderSide(); }
+  }
+});
+$('#w-chat').addEventListener('focusout', (e) => { if (e.target.id === 'c-ren' && ui.renaming) { S.renameChat(e.target.dataset.id, e.target.value); ui.renaming = null; setTimeout(() => { renderSide(); renderBar(); }, 0); } });
+$('#w-chat').addEventListener('dblclick', (e) => { const b = e.target.closest('.cmain'); if (b) { ui.renaming = b.dataset.id; renderSide(); } });
+
+/* ============ models window ============ */
+function renderModels() {
+  if (!ui.win.models) return; const box = $('#m-list'); const active = S.state.modelId;
+  const row = (m) => {
+    const dl = S.downloads[m.id], plan = S.plan(m.id), inUse = active === m.id && S.state.phase !== 'stopped';
+    const act = dl ? `<button class="btn" type="button" data-act="m-cancel" data-id="${m.id}" data-fk="mc-${m.id}">Cancel</button>`
+      : m.installed ? `${inUse ? '<span class="badge">In Use</span>' : `<button class="btn" type="button" data-act="m-use" data-id="${m.id}" data-fk="mu-${m.id}" aria-label="${S.state.phase === 'ready' ? 'Switch to' : 'Start'} ${esc(m.name)}">${S.state.phase === 'ready' ? 'Switch' : 'Start'}</button>`}<button class="btn plain destructive" type="button" data-act="m-rm" data-id="${m.id}" data-fk="mr-${m.id}" aria-label="Move ${esc(m.name)} to Trash">Remove</button>`
+      : `<button class="btn" type="button" data-act="m-dl" data-id="${m.id}" data-fk="md-${m.id}" aria-label="Download ${esc(m.name)}">${ic('download', 14)}Download</button>`;
+    const pct = dl ? Math.round((dl.done / dl.total) * 100) : 0;
+    return `<div class="mrow"><div><div class="nm">${esc(m.name)}${m.vision ? '<span class="badge">Vision</span>' : ''}${m.thinking ? '<span class="badge">Reasoning</span>' : ''}</div>
+      <div class="sub">${esc(m.params)} · ${esc(m.quant)} · ${m.sizeGB.toFixed(1)} GB</div>
+      <div class="fit ${plan.fits ? 'ok' : 'no'}">${ic(plan.fits ? 'check' : 'alert', 12)}${plan.fits ? `Fits · up to ${F.ctx(plan.ctx)} context` : `Needs ${plan.needGB.toFixed(0)} GB · ${plan.budget} GB available`}</div></div>
+      <div class="act">${act}</div>
+      ${dl ? `<div class="dl"><div class="gauge" role="progressbar" aria-label="Downloading ${esc(m.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div><span class="num">${pct}% · ${F.gb(dl.done / 1e9)} of ${F.gb(dl.total / 1e9)}</span></div>` : ''}</div>`;
+  };
+  keepFocus(box, () => {
+    box.innerHTML = `<h3 class="mhead">Installed</h3>${S.models.filter((m) => m.installed || S.downloads[m.id]).filter((m) => m.installed).map(row).join('') || '<p class="pp-empty" style="padding:6px 8px">No models installed. Download one below.</p>'}<h3 class="mhead">Available to Download</h3>${S.models.filter((m) => !m.installed).map(row).join('')}`;
+  });
+}
+$('#w-models').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, id = b.dataset.id, m = id && S.model(id);
+  if (a === 'm-dl') S.download(id);
+  else if (a === 'm-cancel') { S.cancelDownload(id); toast(`Cancelled ${m.name} download`); }
+  else if (a === 'm-use') { ui.pick = id; if (S.state.phase === 'ready') S.switchModel(id); else S.startServer(id); toast(`Starting ${m.name}…`); }
+  else if (a === 'm-rm') {
+    if (!S.removeModel(id)) { toast(`Stop Splash before removing ${m.name}, the model in use.`); return; }
+    const undo = () => { m.installed = true; S.emit('models', S.models); }; pushUndo('Remove Model', undo);
+    toast(`Moved ${m.name} to Trash`, { undo: () => { ui.undo.pop(); undo(); } });
+  }
+});
+
+/* ============ settings window ============ */
+const PANES = { General: ['reasoning', 'lanes'], Memory: ['maxMemory', 'maxContext', 'idleRelease', 'languageOnly'], Cache: ['maxCacheDisk', 'persistentCache'], Network: ['port', 'lan', 'apiKey'], Advanced: ['kvFormat', 'stateFormat', 'activations', 'disableAne'] };
+const PANE_ICON = { General: 'sliders', Memory: 'memory', Cache: 'layers', Network: 'wifi', Advanced: 'cpu' };
+const SETFLAGS = {}; let portErr = '';
+function renderSettings(keepTab) {
+  if (!ui.win.settings) return; if (!PANES[ui.pane]) ui.pane = 'General';
+  $('#s-title').textContent = ui.pane; WIN.settings.title = ui.pane; $('#w-settings').setAttribute('aria-label', 'Settings: ' + ui.pane);
+  $('#s-tabs').innerHTML = Object.keys(PANES).map((p) => `<button class="tab" role="tab" type="button" data-pane="${p}" aria-selected="${p === ui.pane}" tabindex="${p === ui.pane ? 0 : -1}">${ic(PANE_ICON[p])}${p}</button>`).join('');
+  if (keepTab) { const t = $(`#s-tabs [data-pane="${ui.pane}"]`); if (t) t.focus(); }
+  paintPane();
+}
+function paintPane() {
+  const defs = PANES[ui.pane].map((k) => S.settingDefs.find((d) => d.key === k));
+  const pend = (S.state.phase === 'ready' || S.state.phase === 'starting') && JSON.stringify(S.settings) !== ui.applied;
+  $('#s-pane').setAttribute('role', 'tabpanel'); $('#s-pane').setAttribute('aria-label', ui.pane);
+  const rows = defs.map((d) => {
+    const v = S.settings[d.key];
+    let ctl;
+    if (d.type === 'toggle') ctl = `<div class="ctl"><button class="switch" type="button" role="switch" id="f-${d.key}" data-key="${d.key}" aria-checked="${!!v}" aria-label="${esc(d.label)}"></button></div>`;
+    else if (d.type === 'select') ctl = `<div class="ctl"><span class="sel"><select class="field" id="f-${d.key}" data-key="${d.key}">${d.options.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${ic('chev-updown')}</span></div>`;
+    else ctl = `<div class="ctl"><input class="field num" id="f-${d.key}" data-key="${d.key}" inputmode="numeric" value="${esc(v)}" style="width:100px" ${portErr ? 'aria-invalid="true" aria-describedby="port-err"' : ''}></div>`;
+    return `<div class="frow">${d.type === 'toggle' ? `<span class="lab">${esc(d.label)}</span>` : `<label for="f-${d.key}">${esc(d.label)}</label>`}${ctl}<div class="help">${esc(d.help)} <code class="mono" style="font-size:10.5px">${esc(d.flag)}</code></div>${d.key === 'port' && portErr ? `<div class="err-msg" id="port-err" role="alert">${esc(portErr)}</div>` : ''}</div>`;
+  }).join('');
+  $('#s-pane').innerHTML = `<div class="pane">${rows}</div>
+    ${pend ? `<div class="banner" role="status"><span class="grow">Changes apply the next time Splash starts.</span><button class="btn prominent" type="button" data-act="s-restart">Restart Now</button></div>` : ''}
+    <div class="cmdbox"><h4><span>Equivalent Command</span><button class="btn plain" type="button" data-act="s-copy" style="min-height:24px">Copy</button></h4><pre id="s-cli">${esc(S.cli(ui.pick))}</pre></div>
+    <div class="sfoot"><span class="grow">${S.nonDefault().length ? `${S.nonDefault().length} setting${S.nonDefault().length > 1 ? 's' : ''} changed from the defaults.` : 'All settings use the defaults.'}</span><button class="btn" type="button" data-act="s-reset" ${S.nonDefault().length ? '' : 'disabled'}>Reset to Defaults</button></div>`;
+}
+$('#w-settings').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-pane]'); if (t) { ui.pane = t.dataset.pane; try { localStorage.setItem(LSK, ui.pane); } catch (x) { /* ignore */ } portErr = ''; renderSettings(true); return; }
+  const sw = e.target.closest('.switch'); if (sw) { S.setSetting(sw.dataset.key, !S.settings[sw.dataset.key]); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+  if (a === 's-copy') S.copy(S.cli(ui.pick).replace(/ \\\n\s*/g, ' '));
+  else if (a === 's-restart') { ui.applied = JSON.stringify(S.settings); S.startServer(S.state.modelId || ui.pick); toast('Restarting Splash with the new settings…'); }
+  else if (a === 's-reset') { const prev = { ...S.settings }; S.resetSettings(); const undo = () => Object.keys(prev).forEach((k) => S.setSetting(k, prev[k])); pushUndo('Reset Settings', undo); toast('Settings reset to the defaults', { undo: () => { ui.undo.pop(); undo(); } }); }
+});
+$('#w-settings').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') S.setSetting(e.target.dataset.key, e.target.value); });
+$('#w-settings').addEventListener('input', (e) => {
+  if (e.target.dataset.key !== 'port') return; const v = e.target.value.trim();
+  if (/^\d+$/.test(v) && +v >= 1024 && +v <= 65535) { portErr = ''; S.setSetting('port', v); } else { portErr = 'Use a port number between 1024 and 65535.'; const old = $('#port-err'); if (!old) { e.target.setAttribute('aria-invalid', 'true'); e.target.closest('.frow').insertAdjacentHTML('beforeend', `<div class="err-msg" id="port-err" role="alert">${portErr}</div>`); } }
+});
+$('#w-settings').addEventListener('keydown', (e) => {
+  const t = e.target.closest('[role=tab]'); if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const k = Object.keys(PANES), i = k.indexOf(ui.pane); ui.pane = k[(i + (e.key === 'ArrowRight' ? 1 : -1) + k.length) % k.length]; e.preventDefault(); renderSettings(true);
+});
+
+/* ============ quick ask ============ */
+const qa = $('#qa');
+const EFFORTS = ['Default', 'None', 'Low', 'Medium', 'High'];
+function openQa() {
+  closeMenu(true); closePopSoft(); if (ui.qa) { $('#qa-in').focus(); return; }
+  ui.qa = true; ui.ret.qa = document.activeElement; $('#hint').hidden = true;
+  const c = S.chat(ui.qaChat); if (!c || !c.messages.length || !isBusy(ui.qaChat)) ui.qaChat = null;
+  qa.hidden = false;
+  qa.innerHTML = `<div class="qbar">${ic('sparkles')}<input id="qa-in" type="text" autocomplete="off" spellcheck="false" aria-label="Ask Splash" placeholder="Ask Splash anything"><button class="pop-btn" type="button" id="qa-model" data-act="qa-model" aria-haspopup="menu" aria-expanded="false"></button><button class="pop-btn" type="button" id="qa-eff" data-act="qa-eff" aria-haspopup="menu" aria-expanded="false"></button></div><div class="qbody" id="qa-body"></div>`;
+  renderQa(); setTimeout(() => $('#qa-in').focus(), 10);
+}
+function closeQa(noReturn) { if (!ui.qa) return; ui.qa = false; qa.hidden = true; if (!noReturn) { const r = ui.ret.qa; if (r && r.focus && document.contains(r)) r.focus(); } }
+function closeQaSoft() { closeQa(true); }
+function qaChatObj() { return S.chat(ui.qaChat); }
+function renderQa() {
+  if (!ui.qa) return; const m = mod(), s = S.state, c = qaChatObj(), body = $('#qa-body'), inp = $('#qa-in');
+  $('#qa-model').innerHTML = `<span class="status-dot ${s.phase}"></span><span class="t">${esc(m.name)}</span>${ic('chev-updown')}`; $('#qa-model').setAttribute('aria-label', `Model: ${m.name}. Choose model`);
+  $('#qa-eff').innerHTML = `<span class="t">Reasoning: ${ui.effort}</span>${ic('chev-updown')}`; $('#qa-eff').setAttribute('aria-label', `Reasoning effort: ${ui.effort}. Change`);
+  inp.placeholder = c && c.messages.length ? 'Refine or ask a follow-up' : 'Ask Splash anything';
+  let h = '';
+  if (c && c.messages.length) h = qaExchange(c);
+  else if (s.phase === 'starting') h = `<div class="qmsg"><span class="spinner"></span><span>${esc(s.label)}</span><div class="gauge" role="progressbar" aria-label="Starting" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(s.progress * 100)}"><i style="width:${s.progress * 100}%"></i></div><button class="btn plain" type="button" data-act="qa-cancel">Cancel</button></div>${ui.pending ? `<p class="qq" style="margin:8px 0 0">Your question will be sent as soon as ${esc(m.name)} is ready.</p>` : ''}`;
+  else if (s.phase === 'failed') h = `<div class="pp-err" role="alert">${ic('alert')}<div><b>Splash Couldn’t Start</b><p>${esc((s.error || {}).message || '')}</p></div></div><div style="margin-top:10px"><button class="btn prominent" type="button" data-act="qa-fix">${esc(s.remedy ? s.remedy.title : 'Try Again')}</button></div>`;
+  else if (s.phase === 'stopping') h = '<div class="qmsg"><span class="spinner"></span>Stopping Splash…</div>';
+  else if (!S.isReady()) h = `<div class="qmsg"><span>Splash is stopped. It starts in a few seconds and keeps your question.</span><span style="flex:1"></span><button class="btn prominent" type="button" data-act="qa-start" id="qa-start">${inp.value.trim() ? 'Start Splash and Ask' : 'Start Splash'}</button></div>`;
+  else h = `<div class="chips" style="justify-content:flex-start">${SUGGEST.map((t) => `<button class="chip" type="button" data-act="qa-sug">${esc(t)}</button>`).join('')}</div>`;
+  body.innerHTML = h; const sc = body; if (c && c.messages.length) sc.scrollTop = sc.scrollHeight;
+}
+function qaExchange(c) {
+  const u = [...c.messages].reverse().find((m) => m.role === 'user'), a = [...c.messages].reverse().find((m) => m.role === 'assistant');
+  const busy = isBusy(c.id), mm = a && a.model ? a.model : mod().name;
+  return `<p class="qq">${esc(u ? u.parts[0].text : '')}</p><div id="qa-ans">${a ? partsHTML(a) : ''}</div>
+    <div class="qfoot"><span class="honest">Generated on this Mac by ${esc(mm)}. It can make mistakes, so check anything important.</span>
+    ${busy ? `<button class="btn" type="button" data-act="qa-stop" id="qa-stop">${ic('stop', 12)}Stop</button>` : `<button class="btn" type="button" data-act="qa-copy">${ic('copy', 14)}Copy</button><button class="btn" type="button" data-act="qa-retry">${ic('refresh', 14)}Retry</button><button class="btn" type="button" data-act="qa-refine">${ic('pencil', 14)}Refine</button>`}
+    <span class="sp"></span>${busy ? '' : `<button class="btn" type="button" data-act="qa-cont">Continue in Chat${ic('chev-right', 12)}</button>`}</div>`;
+}
+function patchQa(m) {
+  if (!ui.qa) return; const c = qaChatObj(); if (!c || !c.messages.includes(m) || m.role !== 'assistant') return;
+  const el = $('#qa-ans'); const body = $('#qa-body'); if (!el) { renderQa(); return; }
+  const stick = body.scrollTop + body.clientHeight > body.scrollHeight - 50; el.innerHTML = partsHTML(m);
+  const busy = isBusy(c.id), has = !!$('#qa-stop'); if (busy !== has) { renderQa(); } else if (stick) body.scrollTop = body.scrollHeight;
+}
+function qaSend(text) {
+  text = (text || '').trim(); if (!text) return;
+  if (!S.isReady()) {
+    if (S.state.phase === 'starting') { ui.pending = text; renderQa(); return; }
+    ui.pending = text; S.startServer(ui.pick); renderQa(); return;
+  }
+  let c = qaChatObj(); if (!c) { c = S.newChat(); ui.qaChat = c.id; }
+  if (isBusy(c.id)) return;
+  const r = S.send(c.id, { text, reasoning: ui.effort !== 'None' && !!mod().thinking }); $('#qa-in').value = '';
+  if (r) { renderQa(); renderSide(); }
+}
+qa.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, c = qaChatObj();
+  if (a === 'qa-model') showMenu(b, modelItems((id) => { pickModel(id); renderQa(); }), { ret: b });
+  else if (a === 'qa-eff') showMenu(b, EFFORTS.map((x) => ({ label: x, radio: true, check: x === ui.effort, act: () => { ui.effort = x; renderQa(); $('#qa-in').focus(); } })), { ret: b, right: true });
+  else if (a === 'qa-start') { const v = $('#qa-in').value; v.trim() ? qaSend(v) : (ui.pending = null, S.startServer(ui.pick)); }
+  else if (a === 'qa-cancel') { ui.pending = null; S.stopServer(); }
+  else if (a === 'qa-fix') S.applyRemedy();
+  else if (a === 'qa-sug') qaSend(b.textContent);
+  else if (a === 'qa-stop') S.stop(c.id);
+  else if (a === 'qa-copy') { const m = [...c.messages].reverse().find((x) => x.role === 'assistant'); if (m) S.copy(msgText(m)); }
+  else if (a === 'qa-retry') { S.regenerate(c.id); renderQa(); }
+  else if (a === 'qa-refine') $('#qa-in').focus();
+  else if (a === 'qa-cont') { ui.chatId = c.id; closeQa(true); openWin('chat'); }
+});
+qa.addEventListener('keydown', (e) => {
+  if (e.target.id === 'qa-in' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); qaSend(e.target.value); }
+  if (e.key === 'Escape' && !ui.menu) { e.stopPropagation(); closeQa(); }
+});
+qa.addEventListener('input', (e) => { if (e.target.id === 'qa-in') { const b = $('#qa-start'); if (b) b.textContent = e.target.value.trim() ? 'Start Splash and Ask' : 'Start Splash'; } });
+
+/* ============ global events ============ */
+let prevPhase = S.state.phase;
+S.on('state', (st) => {
+  if (st.modelId) ui.pick = st.modelId;
+  if (st.phase === 'starting' && prevPhase !== 'starting') { ui.applied = JSON.stringify(S.settings); ui.startedAt = Date.now(); }
+  if (st.phase === 'ready' && prevPhase !== 'ready') {
+    notify({ title: 'Splash Is Ready', body: `${S.activeModel().name} loaded in ${Math.max(1, Math.round((Date.now() - ui.startedAt) / 1000 * S.proto.speed))} s.`, actions: [{ label: 'Ask Splash…', fn: cmd.ask }] });
+    if (ui.pending) { const t = ui.pending; ui.pending = null; if (ui.qa) setTimeout(() => qaSend(t), 50); }
+  }
+  if (st.phase === 'failed' && prevPhase !== 'failed') {
+    ui.pending = null;
+    notify({ title: 'Splash Couldn’t Start', body: (st.error && st.error.message) || 'Loading the model failed.', icon: 'alert', fail: true, ttl: 12000, actions: [{ label: st.remedy ? st.remedy.title : 'Try Again', fn: () => (st.remedy ? S.applyRemedy() : S.startServer(ui.pick)) }] });
+  }
+  prevPhase = st.phase; updateSI(); renderAll();
+});
+function renderAll() { renderPop(); if (ui.qa) renderQa(); if (ui.win.chat) { renderBar(); renderComposer(); } if (ui.win.models) renderModels(); if (ui.win.settings) paintPane(); }
+S.on('metrics', () => { updateSI(); updateLive(); });
+S.on('requests', () => { renderReqs(); });
+S.on('message', ({ chatId, msg }) => patchMsg(chatId, msg));
+S.on('chats', () => { renderSide(); });
+S.on('models', () => { renderModels(); renderPop(); });
+S.on('download', () => renderModels());
+S.on('settings', () => { if (ui.win.settings) paintPane(); renderPop(); });
+addEventListener('resize', () => { if (ui.pop) placePop(); });
+document.addEventListener('pointerdown', (e) => {
+  if (ui.menu && !menuEl.contains(e.target) && !e.target.closest('.mbi[data-menu]')) closeMenu(true);
+  if (ui.pop && !e.target.closest('#pop, #si, #menu')) closePop(true);
+  if (ui.qa && !e.target.closest('#qa, #menu')) closeQa(true);
+});
+document.addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (e.altKey && e.code === 'Space') { e.preventDefault(); ui.qa ? closeQa() : openQa(); return; }
+  if (e.key === 'Escape') { if (ui.menu) closeMenu(); else if (ui.qa) closeQa(); else if (ui.pop) closePop(); return; }
+  if (!mod) return;
+  const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+  if (k === ',') { e.preventDefault(); cmd.settings(); }
+  else if (k === 'r' && !e.shiftKey) { e.preventDefault(); cmd.toggleServer(); }
+  else if (k === 'n') { e.preventDefault(); cmd.newChat(); }
+  else if (k === 'q') { e.preventDefault(); cmd.quit(); }
+  else if (k === 'w') { e.preventDefault(); cmd.closeFront(); }
+  else if (k === '1') { e.preventDefault(); cmd.chat(); }
+  else if (k === 'm' && e.shiftKey) { e.preventDefault(); cmd.models(); }
+  else if (k === 'c' && e.shiftKey) { e.preventDefault(); cmd.copyLast(); }
+  else if (k === 'z' && !typing) { e.preventDefault(); cmd.undo(); }
+});
+
+/* ============ decorative status items + clock ============ */
+$('#mb-wifi').innerHTML = ic('wifi', 16); $('#mb-bat').innerHTML = '<svg class="icon" viewBox="0 0 28 24" style="width:22px;height:16px" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="2.6"/><path d="M24.5 10.5v3"/><rect x="4" y="9" width="12" height="6" rx="1.2" fill="currentColor" stroke="none"/></svg>';
+function clock() { $('#mb-clock').textContent = new Date().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+clock(); setInterval(clock, 20000);
+
+/* solid accent fill that keeps >= 4.6:1 against the label colour drawn on it */
+function solidAccent() {
+  const cs = getComputedStyle(document.documentElement), fill = A.hex2rgb(cs.getPropertyValue('--accent').trim());
+  const white = cs.getPropertyValue('--on-accent').trim().toUpperCase() === '#FFFFFF', on = white ? [255, 255, 255] : [29, 29, 31];
+  let c = fill, n = 0; while (A.ratio(c, on) < 4.6 && n++ < 40) c = c.map((v) => Math.round(v + ((white ? 0 : 255) - v) * 0.05));
+  document.documentElement.style.setProperty('--accent-solid', `rgb(${c.join(',')})`);
+}
+A.onChange(solidAccent); solidAccent();
+A.mountPanel({});
+updateSI();
+if (!narrow() || true) setTimeout(() => { if (!ui.pop && !ui.qa && !Object.values(ui.win).some(Boolean)) openPop(); }, 500);
+})();
+</script>
+</body>
+</html>

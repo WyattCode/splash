@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splash 界面效果图 v2</title>
+<style>
+:root{
+  --stage:#d9dde2;
+  --win:#ffffff; --side:#eef1f2; --list:#f7f8f9; --card:#ffffff; --raise:#f1f3f4; --hover:rgba(0,0,0,.045); --sel:rgba(14,154,150,.12);
+  --line:rgba(0,0,0,.085); --text:#14181a; --text2:#5b6468; --text3:#8b9498;
+  --accent:#0b7f7c; --accent-hi:#0e9a96; --on-accent:#fff; --soft:rgba(14,154,150,.10); --soft-line:rgba(14,154,150,.28);
+  --bubble:#e2f2f1; --warn:#8f5a00; --shadow:0 24px 70px rgba(0,0,0,.25); --lift:0 1px 2px rgba(0,0,0,.05),0 6px 20px rgba(0,0,0,.05);
+  color-scheme:light;
+}
+[data-scheme=dark]{
+  --stage:#0b0d0e;
+  --win:#16191b; --side:#222729; --list:#1b1f21; --card:#1f2426; --raise:#2a3032; --hover:rgba(255,255,255,.05); --sel:rgba(88,230,224,.13);
+  --line:rgba(255,255,255,.085); --text:#eef2f3; --text2:#a3adb1; --text3:#747e82;
+  --accent:#58e6e0; --accent-hi:#7ff0eb; --on-accent:#052a29; --soft:rgba(88,230,224,.09); --soft-line:rgba(88,230,224,.24);
+  --bubble:#17403f; --warn:#ffc46b; --shadow:0 24px 70px rgba(0,0,0,.6); --lift:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.22);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--stage);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text",system-ui,sans-serif;height:100vh;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#fit{position:relative}
+.window{width:1280px;height:800px;background:var(--win);border-radius:14px;box-shadow:var(--shadow);display:flex;overflow:hidden;transform-origin:top left;position:absolute;top:0;left:0}
+
+.side{width:216px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 10px 10px}
+.lights{height:52px;display:flex;align-items:center;gap:8px;padding-left:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.new{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-weight:600;margin-bottom:14px}
+.new svg{color:var(--accent)}
+.h{font-size:11px;font-weight:600;color:var(--text3);padding:0 8px;margin:10px 0 4px}
+.nav{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 8px;border-radius:8px;text-align:left}
+.nav:hover{background:var(--hover)}
+.nav[aria-current=true]{background:var(--sel);font-weight:600}
+.nav[aria-current=true] svg{color:var(--accent)}
+.nav svg{color:var(--text2)}
+.nav .n{margin-left:auto;color:var(--text3);font-variant-numeric:tabular-nums;font-weight:400}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--text3);flex:none}
+.dot.on{background:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.nav .dot{margin-left:auto}
+.status{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;background:var(--card);border:1px solid var(--line);text-align:left;width:100%}
+.status b{display:block;font-size:12px}.status span{display:block;font-size:11px;color:var(--text2)}
+.ring{width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(var(--accent) var(--p),var(--raise) 0);-webkit-mask:radial-gradient(circle 5px,transparent 98%,#000);mask:radial-gradient(circle 5px,transparent 98%,#000)}
+
+.list{width:264px;flex:none;background:var(--list);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.bar{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.bar h1{font-size:14px;font-weight:650}
+.bar .sp{flex:1}
+.search{margin:12px 12px 6px;display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border-radius:8px;background:var(--raise);color:var(--text3)}
+.search input{flex:1;min-width:0;color:var(--text)}
+.rows{overflow:auto;padding:0 8px 12px}
+.row{display:block;width:100%;text-align:left;padding:10px;border-radius:10px}
+.row:hover{background:var(--hover)}
+.row[aria-current=true]{background:var(--sel)}
+.row .t{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.row time{color:var(--text3);font-weight:400;font-size:11px}
+.row p{color:var(--text2);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.scroll{flex:1;overflow:auto}
+.col{max-width:720px;margin:0 auto;padding:28px 32px 40px}
+.pill{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 9px;border-radius:11px;background:var(--raise);font-size:11px;color:var(--text2)}
+.pill.on{background:var(--soft);color:var(--accent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:30px;padding:0 14px;border-radius:8px;background:var(--raise);font-weight:600;white-space:nowrap}
+.btn:hover{filter:brightness(1.08)}
+.btn.p{background:var(--accent);color:var(--on-accent)}
+.btn.big{height:40px;padding:0 22px;border-radius:11px;font-size:14px}
+.btn.q{background:none;color:var(--accent);padding:0 6px}
+
+.hero{border-radius:16px;padding:22px 24px;border:1px solid var(--soft-line);background:linear-gradient(150deg,var(--soft),transparent 60%),var(--card);box-shadow:var(--lift)}
+.hero .top{display:flex;align-items:center;gap:16px}
+.badge{width:52px;height:52px;border-radius:14px;background:var(--soft);display:grid;place-items:center;color:var(--accent);flex:none}
+.badge svg{width:32px;height:32px}
+.hero h2{font-size:22px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+.sub{color:var(--text2);font-size:12px;margin-top:2px}
+.hero .top .btn{margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.stats div b{display:block;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}.stats div span{font-size:11px;color:var(--text3)}
+.track{height:5px;border-radius:3px;background:var(--raise);overflow:hidden;margin:16px 0 6px}.track i{display:block;height:100%;background:var(--accent);border-radius:3px;transition:width .4s}
+.line{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text2)}
+.group{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.opt{display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:0 16px;border-top:1px solid var(--line)}
+.opt:first-child{border-top:0}
+button.opt{width:100%;text-align:left}
+.opt .v{color:var(--text2);display:flex;align-items:center;gap:6px;font-size:12px}
+.chev{transition:transform .2s}.open .chev{transform:rotate(90deg)}
+.title{font-size:13px;font-weight:650;margin:26px 0 8px;display:flex;justify-content:space-between;align-items:center}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px 16px;display:flex;align-items:center;gap:12px}
+.card b{display:block}.card span{font-size:12px;color:var(--text2)}.card .btn{margin-left:auto}
+
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 32px;text-align:center}
+.empty .badge{width:72px;height:72px;border-radius:20px}.empty .badge svg{width:46px;height:46px}
+.empty h2{font-size:22px;font-weight:700;margin:16px 0 4px}
+.empty p{color:var(--text2);margin-bottom:18px}
+.ideas{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:680px;margin-top:30px}
+.idea{text-align:left;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card);min-height:72px}
+.idea:hover{border-color:var(--soft-line);background:var(--soft)}
+.idea b{display:block;font-size:12px}.idea span{font-size:12px;color:var(--text2)}
+.composer{margin:0 auto 18px;width:calc(100% - 64px);max-width:680px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:var(--lift);padding:12px 12px 10px 16px;flex:none}
+.composer:focus-within{border-color:var(--soft-line)}
+.composer input{width:100%;height:24px;outline:0}
+.tools{display:flex;align-items:center;gap:8px;margin-top:8px}
+.round{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--raise)}
+.round.p{background:var(--accent);color:var(--on-accent)}
+.round:disabled{opacity:.4;cursor:default}
+.msgs{max-width:720px;margin:0 auto;padding:24px 32px}
+.me{margin:22px 0 14px auto;width:fit-content;max-width:75%;background:var(--bubble);padding:9px 15px;border-radius:18px;font-size:14px}
+.think{font-size:12px;color:var(--text3);margin-bottom:6px}
+.ai{font-size:14px;line-height:1.7}
+.meta{font-size:11px;color:var(--text3);margin-top:8px;display:flex;gap:10px;align-items:center}
+
+.dock{display:flex;gap:6px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:5px;font-size:12px}
+.dock button{height:28px;padding:0 12px;border-radius:8px}
+.dock button[aria-pressed=true]{background:var(--sel);color:var(--accent);font-weight:600}
+.dock em{width:1px;height:16px;background:var(--line)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="162 172 700 700"><path fill="none" stroke="currentColor" stroke-width="76" stroke-linecap="round" d="M200 717.2C270 699.2 340 699.2 398 717.2C444 733.2 560 733.2 606 717.2C670 699.2 744 699.2 824 717.2M502 711.2C500 593.2 534 471.2 604 399.2M516 711.2C544 633.2 606 567.2 700 547.2M490 711.2C466 653.2 424 621.2 364 609.2"/><g fill="currentColor"><circle cx="684.3" cy="312.8" r="36"/><circle cx="805.2" cy="522.6" r="30"/><circle cx="267.2" cy="588.4" r="25"/></g></symbol>
+  <symbol id="chats" viewBox="0 0 16 16"><path d="M2 3.5h8.5v6H6L3.5 11.5V9.500H2zM12 6h2v6h-1.500v1.800L10 12H7"/></symbol>
+  <symbol id="pin" viewBox="0 0 16 16"><path d="M5.500 2h5l-.7 4.500 2.200 2.500H4l2.200-2.500zM8 9v5"/></symbol>
+  <symbol id="cube" viewBox="0 0 16 16"><path d="M8 1.800l5.500 3v6.400L8 14.200l-5.500-3V4.800zM2.500 4.800L8 8l5.500-3.200M8 8v6.200"/></symbol>
+  <symbol id="compose" viewBox="0 0 16 16"><path d="M13.500 9v4.500h-11v-11H7M12 2l2 2-6 6-2.500.5.500-2.500z"/></symbol>
+  <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.500"/><path d="M10.500 10.500L14 14"/></symbol>
+  <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="up" viewBox="0 0 16 16"><path d="M8 13V3.500M3.800 7.500L8 3.300l4.200 4.200"/></symbol>
+  <symbol id="chev" viewBox="0 0 16 16"><path d="M6 3.500L10.500 8 6 12.500"/></symbol>
+  <symbol id="term" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="11" rx="2.500"/><path d="M4.500 6l2 2-2 2M8.500 10.500h3"/></symbol>
+</svg>
+
+<div id="fit"><div class="window" id="win"></div></div>
+<div class="dock" id="dock" role="toolbar" aria-label="效果图切换"></div>
+
+<script>
+const S = {view:'server', model:'stopped', scheme: matchMedia('(prefers-color-scheme: light)').matches ? 'light':'dark', advanced:false, pct:2, load:0};
+const icon = (n, c='i') => `<svg class="${c}" aria-hidden="true"><use href="#${n}"/></svg>`;
+const M = 'Qwen4-35B-A3B';
+let timer;
+
+function side(){
+  const nav = (view, ic, label, tail='') => `<button class="nav" data-view="${view}" aria-current="${S.view===view || (view==='chat' && S.view==='new')}">${icon(ic)}${label}${tail}</button>`;
+  const st = S.view==='download' ? [`<i class="ring" style="--p:${S.pct}%"></i>`, '正在下载更新', `${S.pct}%`]
+    : S.model==='running' ? ['<i class="dot on"></i>', '运行中', '端口 8000']
+    : S.model==='starting' ? [`<i class="ring" style="--p:${S.load}%"></i>`, '正在载入权重', `${S.load}%`]
+    : ['<i class="dot"></i>', '未运行', '点这里管理模型'];
+  return `<aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="new" data-view="new">${icon('compose')}新对话</button>
+    ${nav('chat','chats','全部对话','<span class="n">1</span>')}
+    ${nav('pinned','pin','已置顶','<span class="n">0</span>')}
+    <div class="h">模型</div>
+    ${nav('server','cube',M, S.model==='running'?'<i class="dot on"></i>':'')}
+    <button class="status" data-view="server">${st[0]}<div><b>${st[1]}</b><span>${st[2]}</span></div></button>
+  </aside>`;
+}
+
+function list(){
+  const pinned = S.view==='pinned';
+  return `<section class="list">
+    <div class="bar"><h1>${pinned?'已置顶':'全部对话'}</h1></div>
+    <label class="search">${icon('search')}<input placeholder="搜索" aria-label="搜索对话"></label>
+    <div class="rows">${pinned ? '<p style="text-align:center;color:var(--text3);padding:40px 16px">在对话菜单中选择“置顶”，<br>它会保留在这里。</p>' : `
+      <div class="h">昨天</div>
+      <button class="row" data-view="chat" aria-current="${S.view==='chat'}"><div class="t">日常问候<time>22:23</time></div><p>哈哈～你今天好像心情挺好的 😊 那我先不打扰你啦，想聊的时候随时叫我。</p></button>`}
+    </div></section>`;
+}
+
+function action(big){
+  const b = big?' big':'';
+  if(S.model==='running') return `<button class="btn${b}" data-act="stop">停止</button>`;
+  if(S.model==='starting') return `<button class="btn${b}" data-act="stop">取消</button>`;
+  return `<button class="btn p${b}" data-act="start">启动</button>`;
+}
+
+function server(){
+  const down = S.view==='download';
+  const pill = S.model==='running' ? '<span class="pill on"><i class="dot on"></i>运行中</span>' : S.model==='starting' ? '<span class="pill on">正在启动</span>' : '<span class="pill"><i class="dot"></i>未运行</span>';
+  const bar = (p, a, b) => `<div class="track"><i style="width:${p}%"></i></div><div class="line"><span>${a}</span><span>${b}</span></div>`;
+  const extra = down ? bar(S.pct, '正在下载更新，完成后下次启动生效', `${(608.1*S.pct/100).toFixed(0)} / 608.1 MB　<button class="btn q" data-view="server">取消</button>`)
+    : S.model==='starting' ? bar(S.load, '正在载入权重…', `${S.load}%`)
+    : S.model==='running' ? `<div class="stats"><div><b>—</b><span>词元/秒</span></div><div><b>0</b><span>请求</span></div><div><b>64K</b><span>上下文上限</span></div><div><b>38.2 GB</b><span>内存</span></div></div>` : '';
+  const adv = [['端口','8000'],['监听范围','仅这台 Mac'],['思考','高'],['SSD 缓存容量','自动']];
+  const opts = [['上下文长度','自动'],['内存上限','自动'],['并发上限','4'],['空闲时释放内存','10 分钟后'],['仅文本','关闭'],['循环层','关闭']];
+  return `<div class="bar"><h1>模型</h1><span class="sp"></span><button class="btn q">添加本机模型…</button><button class="btn">下载其他模型…</button><button class="btn" aria-label="终端与日志">${icon('term')}</button></div>
+  <div class="scroll"><div class="col">
+    <div class="hero">
+      <div class="top"><div class="badge">${icon('mark','')}</div>
+        <div><h2>${M}${pill}</h2><div class="sub">最新，支持约 100 万词元上下文 · 37 GB</div></div>${action(true)}</div>
+      ${extra}
+    </div>
+    <div class="group">
+      <button class="opt ${S.advanced?'open':''}" data-act="adv" aria-expanded="${S.advanced}"><span style="font-weight:600">启动选项</span>
+        <span class="v">${S.advanced?'':'上下文自动 · 内存自动 · 并发 4'} ${icon('chev','i chev')}</span></button>
+      ${S.advanced ? opts.concat(adv).map(([k,v])=>`<div class="opt"><span>${k}</span><span class="v">${v}</span></div>`).join('') : ''}
+    </div>
+    <div class="title">可下载</div>
+    <div class="cards">
+      <div class="card"><div><b>Qwen3.6-35B-A3B</b><span>速度快，用途广 · 24 GB</span></div><button class="btn">下载</button></div>
+      <div class="card"><div><b>Qwen3.8-27B</b><span>同等大小下能力最强 · 21 GB</span></div><button class="btn">下载</button></div>
+    </div>
+  </div></div>`;
+}
+
+function composer(){
+  const on = S.model==='running';
+  return `<div class="composer"><input placeholder="${on?'给 Splash 发消息':'启动模型后即可发送'}" aria-label="消息">
+    <div class="tools"><button class="round" aria-label="添加图片或 PDF">${icon('plus')}</button>
+    <span class="pill ${on?'on':''}"><i class="dot ${on?'on':''}"></i>${M}</span>
+    <span style="flex:1"></span><button class="round p" aria-label="发送" ${on?'':'disabled'}>${icon('up')}</button></div></div>`;
+}
+
+function startBlock(){
+  if(S.model==='running') return '<span class="pill on"><i class="dot on"></i>模型已就绪</span>';
+  if(S.model==='starting') return `<div style="width:260px"><div class="track"><i style="width:${S.load}%"></i></div><div class="line"><span>正在载入权重…</span><span>${S.load}%</span></div></div>`;
+  return `<button class="btn p big" data-act="start">启动 ${M}</button>`;
+}
+
+function fresh(){
+  const ideas = [['写点东西','帮我写一封请假邮件'],['解释代码','这段 Swift 在做什么？'],['整理思路','规划一次京都七日游']];
+  return `<div class="bar"><h1>新对话</h1><span class="sp"></span><button class="btn" aria-label="终端与日志">${icon('term')}</button></div>
+    <div class="empty"><div class="badge">${icon('mark','')}</div><h2>开始一段对话</h2><p>模型在这台 Mac 上运行，对话不会离开本机。</p>${startBlock()}
+    <div class="ideas">${ideas.map(([a,b])=>`<button class="idea" data-idea="${b}"><b>${a}</b><span>${b}</span></button>`).join('')}</div></div>${composer()}`;
+}
+
+function chat(){
+  const turn = (q, think, a) => `<div class="me">${q}</div><div class="think">› 思考 · ${think}</div><div class="ai">${a}</div>`;
+  const banner = S.model==='running' ? '' : `<div style="width:calc(100% - 64px);max-width:680px;margin:0 auto 8px;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--soft);border:1px solid var(--soft-line)">
+    <span style="flex:1">${S.model==='starting'?`正在载入权重… ${S.load}%`:'模型未运行，启动后可以继续这个对话。'}</span>${action(false)}</div>`;
+  return `<div class="bar"><h1>日常问候</h1><span style="color:var(--text3)">⌄</span><span class="sp"></span><button class="btn" aria-label="终端与日志">${icon('term')}</button></div>
+    <div class="scroll"><div class="msgs">
+      ${turn('吃饭了吗？','53 词元 · 0.3 秒','哈哈，我这个“吃饭”方式有点特别——不用碗筷，靠电和文字就够了 ⚡<br>不过你这么一问，倒让我好奇了：你吃了吗？吃的什么好吃的？🍜')}
+      ${turn('起床了。','128 词元 · 0.7 秒','醒了？☀️ 那第一件事是不是先去喝口水、再考虑吃点东西？')}
+      ${turn('哈哈。','70 词元 · 0.5 秒','哈哈～你今天好像心情挺好的 😊<br>那我先不打扰你啦，想聊的时候随时叫我。祝你今天顺顺利利的！')}
+      <div class="meta">拷贝　重新回答　${M} · 144 词元/秒</div>
+    </div></div>${banner}${composer()}`;
+}
+
+function render(){
+  document.documentElement.dataset.scheme = S.scheme;
+  const listed = ['chat','new','pinned'].includes(S.view);
+  const body = S.view==='server'||S.view==='download' ? server() : S.view==='chat' ? chat() : fresh();
+  const old = document.querySelector('.scroll'), top = old?.scrollTop ?? 0, view = win.dataset.view;
+  win.innerHTML = side() + (listed?list():'') + `<main class="main">${body}</main>`;
+  win.dataset.view = S.view;
+  if(view===S.view) { const s=document.querySelector('.scroll'); if(s) s.scrollTop=top; }
+  const d = [['server','模型页'],['download','下载中'],['new','新对话'],['chat','对话']];
+  dock.innerHTML = d.map(([v,l])=>`<button data-view="${v}" aria-pressed="${S.view===v}">${l}</button>`).join('')
+    + `<em></em><button data-act="scheme">${S.scheme==='dark'?'切换浅色':'切换深色'}</button>`;
+}
+
+function stop(){ clearInterval(timer); S.model='stopped'; S.load=0; }
+document.addEventListener('click', e=>{
+  const v = e.target.closest('[data-view]'), a = e.target.closest('[data-act]'), idea = e.target.closest('[data-idea]');
+  if(a){
+    const k = a.dataset.act;
+    if(k==='start'){ stop(); S.model='starting'; if(S.view==='download') S.view='server';
+      timer=setInterval(()=>{ S.load=Math.min(100,S.load+7); if(S.load===100){clearInterval(timer); S.model='running';} render(); },180); }
+    if(k==='stop') stop();
+    if(k==='adv') S.advanced=!S.advanced;
+    if(k==='scheme') S.scheme = S.scheme==='dark'?'light':'dark';
+    render();
+  } else if(v){ S.view=v.dataset.view; if(S.view==='download') S.pct=2; render(); }
+  else if(idea){ const i=document.querySelector('.composer input'); i.value=idea.dataset.idea; i.focus(); }
+});
+setInterval(()=>{ if(S.view==='download' && S.pct<100){ S.pct+=1; render(); } }, 400);
+
+const win = document.getElementById('win'), dock = document.getElementById('dock'), fit = document.getElementById('fit');
+function size(){
+  const k = Math.min(1, (innerWidth-24)/1280, (innerHeight-80)/800);
+  win.style.transform = `scale(${k})`; fit.style.width = 1280*k+'px'; fit.style.height = 800*k+'px';
+}
+addEventListener('resize', size); size(); render();
+</script>
+</body>
+</html>

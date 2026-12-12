@@ -1,0 +1,1801 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Splash for iPhone · F Companion</title>
+<meta name="claude:search" content="Interactive iPhone prototype of a companion app for a local AI model engine called Splash that runs on a Mac. Find your Mac on the network, chat with its models, load and download models, watch memory and speed, and follow generation on the Lock Screen and Dynamic Island. Stock iOS look with large titles, grouped lists, sheets and a floating glass tab bar; follows light and dark appearance. Also called an iOS remote client or SwiftUI chat app design.">
+<style>/* Shared Apple-platform foundation for prototypes D / E / F.
+   Rules come from apple-design-skill (HIG): system colors, semantic labels, two layers
+   (content vs. functional/glass), 28 pt desktop / 44 pt touch targets, appearance follows
+   the system, Reduce Transparency / Reduce Motion / Increase Contrast all have an answer. */
+:root {
+  color-scheme: light;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-serif: ui-serif, "New York", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.4, .64, 1);
+
+  /* system colors (light) */
+  --blue: #007AFF; --green: #34C759; --orange: #FF9500; --red: #FF3B30; --yellow: #FFCC00;
+  --indigo: #5856D6; --teal: #30B0C7; --pink: #FF2D55; --purple: #AF52DE;
+  /* text-safe status colors (>= 4.5:1 on --bg) */
+  --green-text: #146C2E; --orange-text: #8F4E00; --red-text: #B3241A;
+
+  --accent: #007AFF; --accent-text: #0062CC; --on-accent: #fff;
+
+  --bg: #FFFFFF;              /* content layer */
+  --bg-grouped: #F5F5F7;      /* grouped / window chrome behind content */
+  --bg-elevated: #FFFFFF;
+  --label: rgba(0,0,0,.88);
+  --label-2: rgba(60,60,67,.80);   /* secondary: >= 4.5:1 on --bg and --bg-grouped */
+  --label-3: rgba(60,60,67,.40);   /* decorative only, never for text */
+  --fill: rgba(120,120,128,.12); --fill-2: rgba(120,120,128,.18); --fill-3: rgba(120,120,128,.26);
+  --sep: rgba(60,60,67,.16);
+  --glass-bg: rgba(250,250,252,.62);
+  --glass-bg-strong: rgba(250,250,252,.82);
+  --glass-edge: rgba(255,255,255,.65);
+  --glass-line: rgba(0,0,0,.09);
+  --shadow-1: 0 1px 2px rgba(0,0,0,.06), 0 0 0 .5px rgba(0,0,0,.06);
+  --shadow-2: 0 10px 30px rgba(0,0,0,.14), 0 2px 8px rgba(0,0,0,.08);
+  --shadow-3: 0 24px 70px rgba(0,0,0,.28), 0 4px 14px rgba(0,0,0,.12);
+  --scale: 1;               /* text-size multiplier (iOS Dynamic Type simulation) */
+}
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --blue: #0A84FF; --green: #30D158; --orange: #FF9F0A; --red: #FF453A; --yellow: #FFD60A;
+  --indigo: #5E5CE6; --teal: #40C8E0; --pink: #FF375F; --purple: #BF5AF2;
+  --green-text: #30D158; --orange-text: #FF9F0A; --red-text: #FF6961;
+  --bg: #1E1E1E; --bg-grouped: #2A2A2C; --bg-elevated: #2C2C2E;
+  --label: rgba(255,255,255,.92); --label-2: rgba(235,235,245,.64); --label-3: rgba(235,235,245,.30);
+  --fill: rgba(120,120,128,.24); --fill-2: rgba(120,120,128,.32); --fill-3: rgba(120,120,128,.42);
+  --sep: rgba(84,84,88,.55);
+  --glass-bg: rgba(44,44,48,.58); --glass-bg-strong: rgba(40,40,44,.82);
+  --glass-edge: rgba(255,255,255,.16); --glass-line: rgba(255,255,255,.08);
+  --shadow-1: 0 1px 2px rgba(0,0,0,.4), 0 0 0 .5px rgba(255,255,255,.08);
+  --shadow-2: 0 10px 30px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.4);
+  --shadow-3: 0 24px 70px rgba(0,0,0,.65), 0 4px 14px rgba(0,0,0,.4);
+}
+/* Increase Contrast: stronger fills, borders and labels */
+:root[data-contrast="more"] {
+  --label-2: rgba(0,0,0,.82); --sep: rgba(0,0,0,.5); --fill: rgba(120,120,128,.22); --fill-2: rgba(120,120,128,.32);
+  --glass-line: rgba(0,0,0,.5);
+}
+:root[data-scheme="dark"][data-contrast="more"] { --label-2: rgba(255,255,255,.9); --sep: rgba(255,255,255,.55); --glass-line: rgba(255,255,255,.5); }
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 13px/1.23 var(--font); color: var(--label); background: var(--bg); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: default; }
+a { cursor: pointer; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; border-radius: 6px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); }
+.icon { width: 1em; height: 1em; flex: none; display: inline-block; vertical-align: -.125em; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.icon.fill { fill: currentColor; stroke: none; }
+
+/* Functional layer: Liquid-Glass-style material. Content layer never uses this. */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+  border: .5px solid var(--glass-line);
+  box-shadow: inset 0 .5px 0 var(--glass-edge), var(--shadow-2);
+}
+.glass-strong { background: var(--glass-bg-strong); }
+:root[data-reduce-transparency="on"] .glass,
+:root[data-reduce-transparency="on"] .glass-strong { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg-elevated); }
+:root[data-reduce-transparency="on"] { --glass-bg: var(--bg-elevated); }
+:root[data-contrast="more"] .glass { border-width: 1px; }
+
+/* Controls ------------------------------------------------------------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; min-width: 28px; padding: 0 12px;
+  border: 0; border-radius: 8px; background: var(--fill); color: var(--label); font-weight: 500; white-space: nowrap;
+  transition: background .12s var(--ease), transform .12s var(--ease), opacity .12s;
+}
+.btn:where(:not([disabled])):hover { background: var(--fill-2); } .btn:where(:not([disabled])):active { background: var(--fill-3); transform: scale(.98); }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: .4; }
+.btn[aria-disabled="true"] { pointer-events: none; }
+.btn.prominent { background: var(--accent); color: var(--on-accent); } .btn.prominent:where(:not([disabled])):hover { filter: brightness(1.06); } .btn.prominent:where(:not([disabled])):active { filter: brightness(.92); }
+.btn.plain { background: transparent; } .btn.plain:where(:not([disabled])):hover { background: var(--fill); }
+.btn.destructive { color: var(--red-text); }
+.btn.round { border-radius: 999px; }
+.btn.icon-only { padding: 0; width: 28px; }
+.btn.touch { min-height: 44px; min-width: 44px; border-radius: 12px; font-size: 17px; }
+.field {
+  min-height: 28px; padding: 4px 8px; border: 0; border-radius: 7px; background: var(--fill); outline: 0; width: 100%;
+}
+.field::placeholder { color: var(--label-2); }
+.field:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.segmented { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--fill); }
+.segmented button { border: 0; background: transparent; min-height: 24px; padding: 0 12px; border-radius: 6px; font-weight: 500; color: var(--label); }
+.segmented button[aria-pressed="true"], .segmented button[aria-checked="true"] { background: var(--bg-elevated); box-shadow: var(--shadow-1); }
+:root[data-scheme="dark"] .segmented button[aria-pressed="true"], :root[data-scheme="dark"] .segmented button[aria-checked="true"] { background: var(--fill-3); }
+.switch { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--fill-3); border: 0; padding: 0; flex: none; transition: background .2s var(--ease); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .2s var(--spring); }
+.switch[aria-checked="true"] { background: var(--green); } .switch[aria-checked="true"]::after { transform: translateX(16px); }
+.gauge { height: 6px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.gauge > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--label-2); }
+kbd { font: 500 12px var(--font); padding: 1px 5px; border-radius: 4px; background: var(--fill); color: var(--label); }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label-3); flex: none; }
+.status-dot.ready { background: var(--green); } .status-dot.starting, .status-dot.stopping { background: var(--orange); animation: pulse 1.2s ease-in-out infinite; } .status-dot.failed { background: var(--red); }
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fill-3); border-top-color: var(--label-2); animation: spin .8s linear infinite; display: inline-block; }
+.menu { min-width: 220px; padding: 5px; border-radius: 12px; font-size: 13px; }
+.menu [role="menuitem"], .menu [role="menuitemradio"], .menu [role="menuitemcheckbox"] {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 2px 10px 2px 22px; border: 0; background: transparent; border-radius: 6px; text-align: left; position: relative;
+}
+.menu [role="menuitem"]:where(:not([disabled])):hover, .menu [role="menuitemradio"]:where(:not([disabled])):hover, .menu [role="menuitemcheckbox"]:where(:not([disabled])):hover, .menu .active { background: var(--accent); color: var(--on-accent); }
+.menu [aria-checked="true"]::before { content: "✓"; position: absolute; left: 7px; font-size: 12px; }
+.menu hr { border: 0; height: .5px; background: var(--sep); margin: 5px 8px; }
+.menu .sc { margin-left: auto; opacity: .7; font-size: 12px; letter-spacing: .5px; }
+.menu [disabled] { opacity: .4; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; } }
+:root[data-reduce-motion="on"] *, :root[data-reduce-motion="on"] *::before, :root[data-reduce-motion="on"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+
+/* Prototype panel (review aid only, not part of the app UI) ---------------- */
+.proto-fab { position: fixed; z-index: 9999; right: 14px; bottom: 14px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; font: 600 12px var(--font); letter-spacing: .02em; background: #1d1d1f; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.35); display: inline-flex; align-items: center; gap: 6px; }
+.proto-fab:hover { background: #3a3a3c; }
+.proto-panel { position: fixed; z-index: 10000; right: 14px; bottom: 52px; width: min(320px, calc(100vw - 28px)); max-height: calc(100vh - 70px); overflow: auto; padding: 14px; border-radius: 16px; color: var(--label); font-size: 12px; }
+.proto-panel[hidden] { display: none; }
+.proto-panel h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--label-2); font-weight: 600; }
+.proto-panel section { padding: 10px 0; border-top: .5px solid var(--sep); } .proto-panel section:first-of-type { border-top: 0; padding-top: 0; }
+.proto-panel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
+.proto-panel .row small { display: block; color: var(--label-2); font-size: 12px; }
+.proto-panel .swatches { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
+.proto-panel .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); position: relative; }
+.proto-panel .sw[aria-checked="true"]::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--label); }
+.proto-panel input[type=range] { width: 100%; accent-color: var(--accent); }
+
+/* ================= F · iPhone companion ================= */
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg-grouped); overflow: hidden; }
+.stage { height: 100vh; height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.fit { transform-origin: center center; }
+.caption { margin: 0; max-width: 420px; text-align: center; font-size: 12px; color: var(--label-2); line-height: 1.4; }
+.caption b { color: var(--label); }
+
+.phone {
+  --canvas: #F2F2F7; --card: #FFFFFF; --label-2: rgba(60,60,67,.82); --hair: rgba(60,60,67,.20);
+  --sat: 54px; --sab: 34px; --nav-h: 52px;
+  --red-text: #B3261E; --prom: #0058B8; --on-prom: #fff; --link: #0062CC; --bubble: #0058B8;
+  position: relative; box-sizing: content-box; width: 390px; height: 844px; border: 10px solid #0c0c0d; border-radius: 58px;
+  background: var(--canvas); color: var(--label); font-family: var(--font); font-size: max(11px, calc(17px * var(--scale)));
+  line-height: 1.29; box-shadow: 0 0 0 1.5px #3a3a3c, var(--shadow-3); overflow: hidden;
+}
+:root[data-scheme="dark"] .phone { --red-text: #FF6961; --canvas: #000000; --card: #1C1C1E; --label-2: rgba(235,235,245,.68); --hair: rgba(84,84,88,.65); }
+:root[data-contrast="more"] .phone { --label-2: rgba(0,0,0,.92); --hair: rgba(0,0,0,.55); }
+:root[data-scheme="dark"][data-contrast="more"] .phone { --label-2: rgba(255,255,255,.94); --hair: rgba(255,255,255,.6); }
+.screen { position: absolute; inset: 0; overflow: hidden; border-radius: 48px; background: var(--canvas); isolation: isolate; }
+@media (max-width: 699px) {
+  .proto-fab { top: 38%; bottom: auto; right: 0; border-radius: 14px 0 0 14px; padding: 0 8px 0 10px; opacity: .9; }
+  .stage { gap: 0; }
+  .phone { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+  .screen { border-radius: 0; }
+  .statusbar, .island, .caption, .homebar { display: none !important; }
+  .fit { transform: none !important; }
+}
+
+/* type scale (iOS) honouring --scale; never below 11px */
+.t-title1 { font-size: max(11px, calc(28px * var(--scale))); font-weight: 700; line-height: 1.2; }
+.t-title2 { font-size: max(11px, calc(22px * var(--scale))); font-weight: 700; line-height: 1.2; }
+.t-head { font-size: max(11px, calc(17px * var(--scale))); font-weight: 600; }
+.t-body { font-size: max(11px, calc(17px * var(--scale))); }
+.t-call { font-size: max(11px, calc(16px * var(--scale))); }
+.t-sub { font-size: max(11px, calc(15px * var(--scale))); }
+.t-foot { font-size: max(11px, calc(13px * var(--scale))); }
+.t-cap { font-size: max(11px, calc(12px * var(--scale))); }
+.sec { color: var(--label-2); }
+.link { color: var(--link); }
+.green { color: var(--green-text); } .orange { color: var(--orange-text); } .red { color: var(--red-text); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* buttons: 44pt touch targets, one prominent action per view */
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--fill); color: var(--link); font-weight: 600; font-size: max(11px, calc(17px * var(--scale))); text-align: center; line-height: 1.2; transition: transform .15s var(--ease), background .15s; }
+.b:active { transform: scale(.97); background: var(--fill-2); }
+.b.prom { background: var(--prom); color: var(--on-prom); }
+.b.prom:active { filter: brightness(.9); background: var(--prom); }
+.b.dest { color: var(--red-text); }
+.b.plain { background: transparent; padding: 0 10px; }
+.b.block { display: flex; width: 100%; }
+.b.icon { padding: 0; width: 44px; }
+.b[disabled] { opacity: .4; pointer-events: none; }
+.glassbtn { background: var(--glass-bg); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: inset 0 .5px 0 var(--glass-edge), var(--shadow-1); color: var(--label); }
+:root[data-reduce-transparency="on"] .glassbtn { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.glassbtn.prom { background: var(--prom); color: var(--on-prom); }
+
+.switch::before { content: ""; position: absolute; inset: -11px -6px; }
+/* app shell */
+#app, #page { position: absolute; inset: 0; }
+.view { position: absolute; inset: 0; }
+.nav { position: absolute; left: 0; right: 0; top: 0; z-index: 8; height: calc(var(--sat) + var(--nav-h)); padding: var(--sat) 10px 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; pointer-events: none; }
+.nav > * { position: relative; z-index: 1; pointer-events: auto; }
+.nav::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--canvas) 72%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); opacity: 0; transition: opacity .2s; }
+:root[data-reduce-transparency="on"] .nav::before { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none; }
+.nav.scrolled::before { opacity: 1; }
+.nav-l { justify-self: start; display: flex; } .nav-r { justify-self: end; display: flex; gap: 6px; }
+.nav-t { justify-self: center; max-width: 190px; text-align: center; font-weight: 600; opacity: 0; transition: opacity .2s; min-width: 0; }
+.nav.scrolled .nav-t, .nav.inline .nav-t { opacity: 1; }
+.nav-t small { display: block; font-weight: 400; color: var(--label-2); }
+.scroller { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: calc(var(--sat) + var(--nav-h)) 16px calc(var(--sab) + 104px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.scroller::-webkit-scrollbar { display: none; }
+#page[data-banner="1"] .scroller { padding-top: calc(var(--sat) + var(--nav-h) + 58px); }
+h1.large { margin: 4px 4px 12px; font-size: max(11px, calc(34px * var(--scale))); line-height: 1.18; font-weight: 700; letter-spacing: .3px; }
+h2.hd { margin: 22px 16px 7px; font-size: max(11px, calc(13px * var(--scale))); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--label-2); }
+.foot { margin: 8px 16px 0; font-size: max(11px, calc(13px * var(--scale))); color: var(--label-2); line-height: 1.35; }
+.group { background: var(--card); border-radius: 22px; overflow: hidden; }
+.pad { padding: 14px 16px; }
+.search { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 0 14px; padding: 0 14px; border-radius: 22px; background: var(--fill); color: var(--label-2); }
+.search input { flex: 1; min-width: 0; align-self: stretch; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--label); font-size: max(11px, calc(17px * var(--scale))); }
+.search input::placeholder { color: var(--label-2); }
+.search:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 45%, transparent); }
+
+/* swipe rows */
+.swrow { position: relative; overflow: hidden; background: var(--card); }
+.swrow + .swrow { border-top: .5px solid var(--hair); }
+.sw-bg { position: absolute; top: 0; bottom: 0; display: flex; align-items: stretch; width: 0; overflow: hidden; }
+.sw-bg.l { left: 0; } .sw-bg.r { right: 0; }
+.sw-bg button { flex: 1; min-width: 88px; border: 0; color: #fff; font-weight: 600; font-size: max(11px, calc(15px * var(--scale))); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.sw-bg .blue { background: #0058B8; } .sw-bg .red { background: #C4281C; } .sw-bg .gray { background: #636366; }
+.sw-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 16px; background: var(--card); border: 0; text-align: left; color: inherit; touch-action: pan-y; transition: transform .28s var(--ease); font: inherit; }
+.sw-main.dragging { transition: none; }
+.sw-main:active { background: color-mix(in srgb, var(--card) 92%, var(--label)); }
+.sw-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sw-body .l1 { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.edit-acts { display: flex; gap: 2px; margin-right: -8px; }
+.chev { color: var(--label-3); }
+.ico { width: 40px; height: 40px; border-radius: 10px; background: var(--fill); display: grid; place-items: center; flex: none; color: var(--link); font-size: 20px; }
+.ico.green-bg { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green-text); }
+
+/* banners */
+#banners { position: absolute; left: 0; right: 0; top: calc(var(--sat) + var(--nav-h) + 4px); z-index: 7; display: flex; flex-direction: column; gap: 6px; padding: 0 12px; pointer-events: none; }
+.banner { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 4px 4px 14px; border-radius: 24px; font-size: max(11px, calc(15px * var(--scale))); width: 100%; text-align: left; border: 0; color: var(--label); }
+.banner .t { flex: 1; min-width: 0; line-height: 1.25; }
+.banner .b { min-height: 44px; padding: 0 14px; border-radius: 18px; font-size: max(11px, calc(15px * var(--scale))); }
+.livedot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 25%, transparent); animation: pulse 1.4s ease-in-out infinite; }
+
+/* tab bar */
+#tabbar { position: absolute; left: 14px; right: 14px; bottom: calc(var(--sab) + 6px); z-index: 10; display: flex; padding: 5px; border-radius: 34px; }
+#tabbar[hidden] { display: none; }
+#tabbar button { flex: 1; min-height: 56px; border: 0; background: transparent; border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--label-2); font-size: max(11px, calc(11px * var(--scale))); font-weight: 600; transition: background .2s; }
+#tabbar button .icon { font-size: 24px; width: 24px; height: 24px; }
+#tabbar button[aria-selected="true"] { color: var(--link); background: var(--fill); }
+
+/* chat */
+.msgs { display: flex; flex-direction: column; gap: 18px; }
+.bubble { align-self: flex-end; max-width: 86%; padding: 9px 15px; border-radius: 22px 22px 6px 22px; background: var(--bubble); color: #fff; line-height: 1.3; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bubble img { display: block; max-width: 100%; max-height: 180px; border-radius: 14px; margin: 2px 0 6px; }
+.asst { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.prose { line-height: 1.38; overflow-wrap: anywhere; }
+.prose p { margin: 0 0 .7em; } .prose p:last-child { margin-bottom: 0; }
+.prose ul, .prose ol { margin: 0 0 .7em; padding-left: 1.3em; } .prose li { margin: .2em 0; }
+.prose code { font-family: var(--font-mono); font-size: .88em; background: var(--fill); padding: .1em .35em; border-radius: 6px; }
+.prose a { color: var(--link); }
+.prose h3, .prose h4, .prose h5 { margin: .8em 0 .3em; font-size: 1em; }
+.codeblock { margin: 0 0 .8em; border-radius: 14px; background: var(--card); overflow: hidden; box-shadow: 0 0 0 .5px var(--hair); }
+.codehead { display: flex; justify-content: space-between; align-items: center; padding: 2px 6px 2px 12px; background: var(--fill); font-size: max(11px, calc(12px * var(--scale))); color: var(--label-2); }
+.codecopy { min-height: 44px; min-width: 44px; border: 0; background: transparent; color: var(--link); font-weight: 600; font-size: max(11px, calc(13px * var(--scale))); }
+.codeblock pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: max(11px, calc(12.5px * var(--scale)))/1.45 var(--font-mono); }
+.tok-k { color: #AD3DA4; } .tok-s { color: #C4281C; } .tok-c { color: var(--label-2); } .tok-n { color: #1C6BA0; }
+:root[data-scheme="dark"] .tok-k { color: #FF7AB2; } :root[data-scheme="dark"] .tok-s { color: #FF8170; } :root[data-scheme="dark"] .tok-n { color: #D9C97C; }
+.think { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--label-2); font-size: max(11px, calc(15px * var(--scale))); font-weight: 500; align-self: flex-start; }
+.think .icon { transition: transform .2s var(--ease); } .think[aria-expanded="true"] .icon.c { transform: rotate(90deg); }
+.think-body { margin: -4px 0 0 7px; padding-left: 12px; border-left: 2px solid var(--fill-3); color: var(--label-2); font-size: max(11px, calc(15px * var(--scale))); line-height: 1.4; }
+.tool { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card); font-size: max(11px, calc(15px * var(--scale))); box-shadow: 0 0 0 .5px var(--hair); }
+.tool code { font-family: var(--font-mono); font-size: .86em; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.live { display: flex; align-items: center; gap: 8px; color: var(--label-2); font-size: max(11px, calc(15px * var(--scale))); margin: 0; }
+.src { margin: 0; color: var(--label-2); font-size: max(11px, calc(13px * var(--scale))); }
+.acts { display: flex; gap: 0; margin-left: -10px; }
+.acts button { width: 44px; height: 44px; border: 0; background: transparent; color: var(--label-2); border-radius: 22px; font-size: 19px; display: grid; place-items: center; }
+.acts button[aria-pressed="true"] { color: var(--link); }
+.welcome { padding: 28px 4px 8px; display: flex; flex-direction: column; gap: 14px; }
+.suggest { display: flex; flex-direction: column; gap: 8px; }
+.suggest button { min-height: 48px; text-align: left; padding: 10px 16px; border: 0; border-radius: 16px; background: var(--card); color: var(--label); font-size: max(11px, calc(16px * var(--scale))); display: flex; align-items: center; gap: 10px; }
+.suggest button .icon { color: var(--link); }
+#composer { position: absolute; left: 10px; right: 10px; bottom: calc(var(--sab) + 4px); z-index: 9; display: flex; flex-direction: column; gap: 6px; }
+.cbar { display: flex; align-items: flex-end; gap: 6px; padding: 5px; border-radius: 28px; }
+.cbar textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 120px; resize: none; border: 0; outline: 0; background: transparent; padding: 11px 4px; line-height: 1.25; color: var(--label); font-size: max(11px, calc(17px * var(--scale))); }
+.cbar textarea::placeholder { color: var(--label-2); }
+.cbar .b.icon { background: transparent; color: var(--label-2); }
+.cbar .b.icon[aria-pressed="true"] { color: var(--link); }
+.cbar .send { background: var(--prom); color: var(--on-prom); }
+.cbar:focus-within { box-shadow: inset 0 .5px 0 var(--glass-edge), var(--shadow-2), 0 0 0 2px color-mix(in srgb, var(--link) 45%, transparent); }
+.chips { display: flex; gap: 8px; padding: 0 6px; flex-wrap: wrap; }
+.chip { position: relative; width: 56px; height: 56px; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 0 0 .5px var(--hair); }
+.chip button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--card); color: var(--label); box-shadow: var(--shadow-1); display: grid; place-items: center; }
+.notice { padding: 14px 16px; border-radius: 22px; display: flex; flex-direction: column; gap: 10px; }
+.notice p { margin: 0; }
+
+/* gauges / mac */
+.hero { padding: 18px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.hero .top { display: flex; align-items: center; gap: 14px; }
+.hero .mac-ico { width: 52px; height: 52px; border-radius: 14px; background: var(--fill); display: grid; place-items: center; font-size: 28px; color: var(--link); flex: none; }
+.pill { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--fill); color: var(--label); font-size: max(11px, calc(14px * var(--scale))); font-weight: 600; }
+.bigtps { font: 700 max(11px, calc(44px * var(--scale)))/1 var(--font-rounded); letter-spacing: -.02em; }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kv > div { background: var(--canvas); border-radius: 16px; padding: 12px 14px; min-width: 0; }
+.kv .v { font: 600 max(11px, calc(22px * var(--scale)))/1.15 var(--font-rounded); }
+.meter { height: 8px; border-radius: 4px; background: var(--fill-2); overflow: hidden; margin-top: 8px; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--link); transition: width .5s var(--ease); }
+.meter.warn i { background: var(--orange); }
+.steps { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
+.steps div { display: flex; align-items: center; gap: 8px; color: var(--label-2); font-size: max(11px, calc(15px * var(--scale))); }
+.steps .on { color: var(--label); font-weight: 600; } .steps .ok { color: var(--green-text); }
+.kvrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; width: 100%; border: 0; background: var(--card); text-align: left; color: inherit; font: inherit; }
+.kvrow + .kvrow, .swrow + .kvrow, .kvrow + .swrow { border-top: .5px solid var(--hair); }
+.kvrow .lbl { min-width: 0; } .kvrow .lbl small { display: block; color: var(--label-2); font-size: max(11px, calc(13px * var(--scale))); line-height: 1.3; }
+.kvrow .val { color: var(--label-2); display: flex; align-items: center; gap: 6px; flex: none; }
+select.sel { min-width: 56px; text-align: center; appearance: none; -webkit-appearance: none; border: 0; background: var(--fill); color: var(--link); font: 600 max(11px, calc(15px * var(--scale))) var(--font); min-height: 44px; padding: 0 12px; border-radius: 18px; max-width: 150px; }
+.cli { margin: 0; padding: 12px 14px; font: max(11px, calc(12px * var(--scale)))/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-all; background: var(--canvas); border-radius: 14px; color: var(--label); }
+.reqrow { display: flex; align-items: center; gap: 10px; padding: 10px 16px; min-height: 56px; }
+.reqrow + .reqrow { border-top: .5px solid var(--hair); }
+.fitl { display: inline-flex; align-items: center; gap: 4px; }
+.prog { display: flex; align-items: center; gap: 10px; }
+.prog .meter { flex: 1; margin: 0; }
+.empty { text-align: center; padding: 48px 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--label-2); }
+.empty .ei { font-size: 44px; color: var(--label-3); }
+.empty h2 { margin: 0; color: var(--label); }
+.empty p { margin: 0; }
+
+/* connect */
+.onboard { padding: calc(var(--sat) + 28px) 22px calc(var(--sab) + 24px); display: flex; flex-direction: column; gap: 18px; min-height: 100%; }
+.onboard .mark { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; font-size: 34px; color: #fff; background: linear-gradient(160deg, #1479C8, #0A4F9A); }
+.macrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 16px; border: 0; background: var(--card); text-align: left; color: inherit; font: inherit; }
+.macrow + .macrow { border-top: .5px solid var(--hair); }
+.macrow[disabled] { opacity: .7; }
+.spin-row { display: flex; align-items: center; gap: 10px; padding: 18px 16px; color: var(--label-2); }
+
+/* sheets, menus, toasts */
+#layer { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
+#layer > * { pointer-events: auto; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.34); animation: fade .25s var(--ease); }
+.scrim.clear { background: transparent; }
+@keyframes fade { from { opacity: 0; } } @keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; top: calc(var(--sat) - 38px); max-height: calc(100% - var(--sat) + 38px); border-radius: 36px 36px 0 0; background: var(--canvas); box-shadow: var(--shadow-3); display: flex; flex-direction: column; transition: transform .35s var(--ease); will-change: transform; }
+.sheet.drag { transition: none; }
+.sheet .zone { flex: none; padding: 8px 14px 0; touch-action: none; cursor: grab; }
+.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--fill-3); margin: 0 auto 6px; }
+.sheet .head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.sheet .body { flex: 1; overflow-y: auto; padding: 4px 16px calc(var(--sab) + 24px); }
+.sheet.small { top: auto; max-height: 90%; }
+.sheet.small .body { flex: none; }
+.actionsheet { position: absolute; left: 10px; right: 10px; bottom: calc(var(--sab) + 6px); display: flex; flex-direction: column; gap: 8px; animation: up .3s var(--ease); }
+.actionsheet .grp { border-radius: 26px; overflow: hidden; }
+.actionsheet .ttl { padding: 14px 18px 12px; text-align: center; color: var(--label-2); font-size: max(11px, calc(13px * var(--scale))); line-height: 1.35; }
+.actionsheet .ttl b { display: block; color: var(--label); font-size: max(11px, calc(15px * var(--scale))); margin-bottom: 2px; }
+.actionsheet button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; border: 0; border-top: .5px solid var(--hair); background: transparent; color: var(--link); font-size: max(11px, calc(19px * var(--scale))); }
+.actionsheet button.d { color: var(--red-text); } .actionsheet button.cancel { font-weight: 600; border: 0; }
+.menu { position: absolute; z-index: 2; min-width: 220px; max-width: 280px; padding: 6px; border-radius: 22px; animation: up .2s var(--ease); }
+.menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; padding: 0 14px; border: 0; background: transparent; border-radius: 16px; color: var(--label); font-size: max(11px, calc(17px * var(--scale))); text-align: left; }
+.menu button:hover, .menu button:active { background: var(--fill); }
+.menu button.d { color: var(--red-text); }
+.menu hr { border: 0; height: .5px; background: var(--hair); margin: 4px 10px; }
+#toast { position: absolute; left: 14px; right: 14px; bottom: calc(var(--sab) + 80px); display: flex; justify-content: center; pointer-events: none; z-index: 60; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 2px 4px 2px 18px; min-height: 48px; border-radius: 24px; font-size: max(11px, calc(15px * var(--scale))); animation: up .25s var(--ease); max-width: 100%; }
+.toast .b { min-height: 44px; padding: 0 14px; font-size: max(11px, calc(15px * var(--scale))); background: transparent; }
+.field-lg { width: 100%; min-height: 48px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--card); color: var(--label); font-size: max(11px, calc(17px * var(--scale))); outline: 0; }
+.field-lg:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 45%, transparent); }
+.err { color: var(--red-text); margin: 8px 4px 0; font-size: max(11px, calc(15px * var(--scale))); }
+.spec { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.spec > div { background: var(--card); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.spec small { display: block; color: var(--label-2); font-size: max(11px, calc(12px * var(--scale))); } .spec b { font-weight: 600; }
+
+/* status bar, island, home bar */
+.statusbar { position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 45; padding: 18px 30px 0 34px; display: flex; justify-content: space-between; align-items: flex-start; font-weight: 600; font-size: 16px; pointer-events: none; color: var(--label); }
+.statusbar .r { display: flex; gap: 6px; align-items: center; }
+.screen[data-s="lock"] .statusbar, .screen[data-s="home"] .statusbar { color: #fff; }
+.island { position: absolute; z-index: 50; top: 11px; left: 50%; width: 126px; height: 37px; margin-left: -63px; border-radius: 19px; background: #000; color: #fff; overflow: hidden; border: 0; padding: 0; transition: width .35s var(--spring), height .35s var(--spring), margin .35s var(--spring), border-radius .35s var(--spring); display: flex; align-items: center; justify-content: space-between; }
+.island.compact { width: 170px; margin-left: -85px; padding: 0 12px 0 11px; cursor: pointer; }
+.island.expanded { width: 366px; height: 150px; margin-left: -183px; border-radius: 40px; padding: 18px 20px; cursor: default; align-items: flex-start; flex-direction: column; justify-content: flex-start; text-align: left; }
+.isl-c { display: flex; align-items: center; justify-content: space-between; width: 100%; font: 600 14px var(--font-rounded); }
+.isl-x { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 30px; }
+.homebar { position: absolute; z-index: 70; left: 50%; bottom: 0; width: 160px; height: 34px; margin-left: -80px; border: 0; background: transparent; display: grid; place-items: end center; padding-bottom: 8px; }
+.homebar::after { content: ""; width: 134px; height: 5px; border-radius: 3px; background: var(--label); opacity: .85; }
+.screen[data-s="lock"] .homebar::after, .screen[data-s="home"] .homebar::after { background: #fff; }
+
+/* Home + Lock screens (always dark: wallpaper is dark) */
+.wall { position: absolute; inset: 0; z-index: 20; display: none; color: #fff;
+  background: radial-gradient(120% 60% at 20% 8%, #1D7FA8 0%, transparent 60%), radial-gradient(90% 70% at 90% 85%, #0E3A70 0%, transparent 65%), radial-gradient(70% 50% at 10% 95%, #13667A 0%, transparent 60%), #08243F; }
+.screen[data-s="lock"] #lockscr, .screen[data-s="home"] #homescr { display: flex; }
+.wall { --label: rgba(255,255,255,.96); --label-2: rgba(235,235,245,.78); --label-3: rgba(235,235,245,.4); --fill: rgba(255,255,255,.18); --fill-2: rgba(255,255,255,.26); --fill-3: rgba(255,255,255,.36); --bg-elevated: #2C2C2E; --card: #2C2C2E; --glass-bg: rgba(40,44,52,.52); --glass-edge: rgba(255,255,255,.22); --glass-line: rgba(255,255,255,.14); --link: #7DB8FF; --green-text: #6FE08C; --prom: #0058B8; --on-prom: #fff; flex-direction: column; align-items: center; }
+#lockscr { padding: calc(var(--sat) + 22px) 20px calc(var(--sab) + 40px); gap: 8px; }
+#lockscr .date { font-size: max(11px, calc(19px * var(--scale))); font-weight: 600; opacity: .92; }
+#lockscr .clock { font: 600 max(11px, calc(86px * var(--scale)))/1 var(--font-rounded); letter-spacing: -.02em; margin-top: -2px; }
+.la { width: 100%; margin-top: auto; border-radius: 28px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.la-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: max(11px, calc(14px * var(--scale))); color: var(--label-2); font-weight: 600; }
+.la-mid { display: flex; align-items: center; gap: 16px; }
+.la-mid .num { font: 700 max(11px, calc(46px * var(--scale)))/1 var(--font-rounded); letter-spacing: -.02em; }
+.la-mid small { display: block; font-size: max(11px, calc(14px * var(--scale))); color: var(--label-2); margin-top: 2px; font-weight: 500; }
+.ring { position: relative; width: 58px; height: 58px; flex: none; margin-left: auto; }
+.ring svg { transform: rotate(-90deg); } .ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 12px var(--font-rounded); }
+.la-btns { display: flex; gap: 10px; }
+.la-btns .b { flex: 1; min-height: 44px; font-size: max(11px, calc(16px * var(--scale))); }
+.la-btns .b.stop { background: rgba(255,255,255,.2); color: #fff; }
+#homescr { padding: calc(var(--sat) + 30px) 24px calc(var(--sab) + 20px); }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 14px; width: 100%; }
+.app { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; color: #fff; font-size: 11px; font-weight: 500; padding: 0; min-height: 44px; }
+.app i { width: 60px; height: 60px; border-radius: 15px; background: rgba(255,255,255,.16); display: grid; place-items: center; font-style: normal; }
+.app.splash i { background: linear-gradient(160deg, #1479C8, #0A4F9A); font-size: 32px; }
+.app.ghost { pointer-events: none; opacity: .75; }
+.hint { margin-top: auto; text-align: center; font-size: 12px; opacity: .85; padding: 0 20px; }
+@media (prefers-reduced-motion: reduce) { .island, .sheet { transition: none; } }
+</style>
+<script>/* Shared Apple-platform helpers for prototypes D / E / F.
+   - Apple.icon(name, size): SF-Symbols-style stroke icons (original drawings, 24px grid)
+   - Apple.state / Apple.set / Apple.onChange: appearance + accessibility simulation
+   - Apple.mountPanel(): the "Prototype" review panel (NOT part of the app UI)
+   Appearance follows the system by default (HIG: no app-specific appearance switch);
+   the panel only lets a reviewer preview the other states. */
+(function () {
+  const ICONS = {
+    sidebar: '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M9.5 4.5v15"/>',
+    'sidebar-right': '<rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M14.5 4.5v15"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.6 15.6l4.6 4.6"/>',
+    sliders: '<path d="M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/>',
+    bolt: '<path d="M13 3L5.5 13.5H11L10 21l8-10.5h-5.5z"/>',
+    drop: '<path d="M12 3.2c3.4 4.3 6 7.1 6 10.5a6 6 0 0 1-12 0c0-3.4 2.6-6.2 6-10.5z"/>',
+    cpu: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/><path d="M10 3.5v3M14 3.5v3M10 17.5v3M14 17.5v3M3.5 10h3M3.5 14h3M17.5 10h3M17.5 14h3"/>',
+    memory: '<rect x="3" y="7" width="18" height="9" rx="1.8"/><path d="M7 16v3M11 16v3M15 16v3M7 10.5h.01M12 10.5h.01M17 10.5h.01"/>',
+    'chev-right': '<path d="M9.5 6l6 6-6 6"/>', 'chev-left': '<path d="M14.5 6l-6 6 6 6"/>',
+    'chev-down': '<path d="M6 9.5l6 6 6-6"/>', 'chev-up': '<path d="M6 14.5l6-6 6 6"/>',
+    'chev-updown': '<path d="M8 9.5l4-4.2 4 4.2M8 14.5l4 4.2 4-4.2"/>',
+    check: '<path d="M5 12.8l4.6 4.6L19 7.6"/>', xmark: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" class="f"/>',
+    'arrow-up': '<path d="M12 19V5.5M5.8 11.5L12 5.3l6.2 6.2"/>', 'arrow-down': '<path d="M12 5v13.5M5.8 12.5l6.2 6.2 6.2-6.2"/>',
+    paperclip: '<path d="M20 11.4l-7.7 7.7a4.6 4.6 0 0 1-6.5-6.5l8.1-8.1a3 3 0 0 1 4.3 4.3l-8.1 8.1a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/>',
+    photo: '<rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-4.5 4 3.4 3-2.4 4.5 3.6"/>',
+    ellipsis: '<circle cx="5.5" cy="12" r="1.3" class="f"/><circle cx="12" cy="12" r="1.3" class="f"/><circle cx="18.5" cy="12" r="1.3" class="f"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V5h5v2M6.8 7l.9 12h8.6l.9-12M10.2 10.5v5.5M13.8 10.5v5.5"/>',
+    pencil: '<path d="M5 19l1-4L16.6 4.4a2 2 0 0 1 2.9 2.9L8.9 17.9z"/><path d="M14.5 6.5l3 3"/>',
+    compose: '<path d="M12 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12"/><path d="M17.8 3.9a1.8 1.8 0 0 1 2.5 2.5L12 14.7l-3.7.9.9-3.7z"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5.5 15.5V6.7a2.2 2.2 0 0 1 2.2-2.2h8.8"/>',
+    refresh: '<path d="M19.5 10.5a7.5 7.5 0 0 0-13.6-3M5.5 4v4h4M4.5 13.5a7.5 7.5 0 0 0 13.6 3M18.5 20v-4h-4"/>',
+    thumbup: '<path d="M7.5 10.5v9.5h-3.5v-9.5zM7.5 10.5l3.6-6.2a1.9 1.9 0 0 1 3.4 1.6l-.7 3.6h5a2 2 0 0 1 2 2.4l-1.2 5.6a2 2 0 0 1-2 1.6H7.5"/>',
+    thumbdown: '<path d="M7.5 13.5V4h-3.5v9.5zM7.5 13.5l3.6 6.2a1.9 1.9 0 0 0 3.4-1.6l-.7-3.6h5a2 2 0 0 0 2-2.4l-1.2-5.6a2 2 0 0 0-2-1.6H7.5"/>',
+    share: '<path d="M12 14.5V4M8.2 7.8L12 4l3.8 3.8M7 11H5.5v8.5h13V11H17"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.9v.1"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5z" class="f"/>', pause: '<rect x="7" y="5.5" width="3.6" height="13" rx="1" class="f"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" class="f"/>',
+    download: '<path d="M12 4v11M7.6 11.2L12 15.6l4.4-4.4M5 19.5h14"/>',
+    wifi: '<path d="M3.2 9.2a13.5 13.5 0 0 1 17.6 0M6.4 12.6a9 9 0 0 1 11.2 0M9.6 16a4.4 4.4 0 0 1 4.8 0"/><circle cx="12" cy="19" r=".9" class="f"/>',
+    lock: '<rect x="5" y="10.8" width="14" height="9.2" rx="2.3"/><path d="M8 10.8V8a4 4 0 0 1 8 0v2.8"/>',
+    key: '<circle cx="8" cy="15" r="3.6"/><path d="M10.6 12.4L19.5 3.5M15.5 7.5l2.5 2.5"/>',
+    sparkles: '<path d="M11 4.5l1.7 5L17.7 11l-5 1.7L11 17.7 9.3 12.7 4.3 11l5-1.5z"/><path d="M18.5 3.5v3.5M16.7 5.2h3.6M18 15.5v3.5M16.2 17.2h3.6"/>',
+    bulb: '<path d="M9.5 18h5M10.3 21h3.4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+    terminal: '<rect x="3" y="4.5" width="18" height="15" rx="2.8"/><path d="M7.2 9.6l3 2.4-3 2.4M13 14.8h4"/>',
+    chart: '<path d="M4 4.5V20h16.5"/><path d="M8 15.5l3.5-4.7 3 2.5 5-6.3"/>',
+    list: '<path d="M8.5 7h11M8.5 12h11M8.5 17h11"/><circle cx="4.7" cy="7" r=".6" class="f"/><circle cx="4.7" cy="12" r=".6" class="f"/><circle cx="4.7" cy="17" r=".6" class="f"/>',
+    doc: '<path d="M6.5 3.5h7.3l4.7 4.7V20.5h-12z"/><path d="M13.5 3.5v5h5"/>',
+    folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    bell: '<path d="M6 17v-6a6 6 0 0 1 12 0v6l1.6 1.6H4.4zM10 21h4"/>',
+    display: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M9 20h6M12 16.5V20"/>',
+    iphone: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/>',
+    wrench: '<path d="M14.8 6.4a4 4 0 0 1 5 5l-2-.3-1.6 1.6-2.9-2.9 1.6-1.6zM13.4 11.6L5.2 19.8l1.9 1.9 8.2-8.2"/>',
+    gauge: '<path d="M4.2 16.5a8 8 0 1 1 15.6 0"/><path d="M12 16l3.6-4.4"/><circle cx="12" cy="16" r="1" class="f"/>',
+    bubble: '<path d="M5.5 5h13a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2h-6l-4.2 3.4V17h-2.8a2.2 2.2 0 0 1-2.2-2.2V7.2A2.2 2.2 0 0 1 5.5 5z"/>',
+    cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12L4 7.5M12 12v9"/>',
+    power: '<path d="M12 3.5v8M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/>',
+    layers: '<path d="M12 4l9 5-9 5-9-5z"/><path d="M3 13.5l9 5 9-5"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    alert: '<path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.4v.1"/>',
+    star: '<path d="M12 4l2.4 5 5.4.7-4 3.7 1.1 5.4L12 16.1 7.1 18.8l1.1-5.4-4-3.7 5.4-.7z"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-4.5 4 3.4 3-2.4 4.5 3.6"/>',
+    mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  };
+  function icon(name, size, cls) {
+    const body = ICONS[name]; if (!body) return '';
+    const s = size ? ` style="width:${size}px;height:${size}px"` : '';
+    return `<svg class="icon${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"${s}>${body.replace(/class="f"/g, 'fill="currentColor" stroke="none"')}</svg>`;
+  }
+
+  /* ----- colour helpers (contrast is computed, not guessed) ----- */
+  const hex2rgb = (h) => { h = h.replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const rgb2hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  const ACCENTS = { Blue: '#007AFF', Purple: '#A550A7', Pink: '#F74F9E', Red: '#FF5257', Orange: '#F7821B', Yellow: '#FFC600', Green: '#62BA46', Graphite: '#8C8C8C' };
+  const DEFAULTS = { appearance: 'system', transparency: 'off', motion: 'off', contrast: 'off', text: 1, accent: 'Blue' };
+  const state = Object.assign({}, DEFAULTS);
+  const listeners = [];
+  const root = document.documentElement;
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function apply() {
+    const dark = state.appearance === 'dark' || (state.appearance === 'system' && mq && mq.matches);
+    root.dataset.scheme = dark ? 'dark' : 'light';
+    root.dataset.reduceTransparency = state.transparency;
+    root.dataset.reduceMotion = state.motion;
+    root.dataset.contrast = state.contrast === 'on' ? 'more' : 'normal';
+    root.style.setProperty('--scale', state.text);
+    const bg = hex2rgb(dark ? '#2C2C2E' : '#F5F5F7'); /* worst-case surface: grouped / elevated */
+    const fill = hex2rgb(ACCENTS[state.accent]);
+    let text = fill, n = 0;
+    while (ratio(text, bg) < 4.6 && n++ < 30) text = mix(text, dark ? [255, 255, 255] : [0, 0, 0], 0.06);
+    /* text on an accent fill must reach 4.5:1: pick white or near-black, then nudge the fill until it does */
+    const WHITE = [255, 255, 255], INK = [29, 29, 31];
+    const onFill = ratio(fill, WHITE) >= ratio(fill, INK) ? WHITE : INK;
+    let solid = fill; n = 0;
+    while (ratio(solid, onFill) < 4.55 && n++ < 40) solid = mix(solid, onFill === WHITE ? [0, 0, 0] : [255, 255, 255], 0.05);
+    root.style.setProperty('--accent', rgb2hex(solid));
+    root.style.setProperty('--accent-text', rgb2hex(text));
+    root.style.setProperty('--on-accent', onFill === WHITE ? '#FFFFFF' : '#1D1D1F');
+    listeners.forEach((fn) => { try { fn(state); } catch (e) { /* ignore */ } });
+  }
+  function set(k, v) { state[k] = v; apply(); }
+  if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (state.appearance === 'system') apply(); });
+  if (window.matchMedia) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) state.motion = 'on';
+    if (matchMedia('(prefers-contrast: more)').matches) state.contrast = 'on';
+  }
+  apply();
+
+  /* ----- prototype panel ----- */
+  function mountPanel(opts) {
+    opts = opts || {};
+    const fab = document.createElement('button');
+    fab.className = 'proto-fab'; fab.type = 'button'; fab.setAttribute('aria-haspopup', 'dialog'); fab.setAttribute('aria-expanded', 'false');
+    fab.innerHTML = icon('sliders', 13) + 'Prototype';
+    const panel = document.createElement('div');
+    panel.className = 'proto-panel glass glass-strong'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Prototype controls');
+    document.body.append(fab, panel);
+    const S = window.Sim;
+    const tog = (id, label, sub, on) => `<div class="row"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><button class="switch" role="switch" id="${id}" aria-checked="${on}" aria-label="${label}"></button></div>`;
+    function render() {
+      panel.innerHTML = `
+        <section><h4>Simulate this Mac${opts.phone ? ' / iPhone' : ''}</h4>
+          <div class="row"><span>Appearance</span><div class="segmented" role="radiogroup" aria-label="Appearance">${['system', 'light', 'dark'].map((a) => `<button role="radio" aria-checked="${state.appearance === a}" data-ap="${a}">${a === 'system' ? 'Auto' : a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div></div>
+          ${tog('p-rt', 'Reduce Transparency', 'Glass becomes opaque', state.transparency === 'on')}
+          ${tog('p-rm', 'Reduce Motion', 'Drops animation', state.motion === 'on')}
+          ${tog('p-ic', 'Increase Contrast', 'Stronger borders and labels', state.contrast === 'on')}
+          ${opts.noAccent ? '' : `<div style="padding-top:6px">Accent colour <small style="color:var(--label-2)">(system setting)</small></div><div class="swatches" role="radiogroup" aria-label="Accent colour">${Object.keys(ACCENTS).map((k) => `<button class="sw" role="radio" aria-checked="${state.accent === k}" aria-label="${k}" title="${k}" data-ac="${k}" style="background:${ACCENTS[k]}"></button>`).join('')}</div>`}
+          ${opts.textSize ? `<div style="padding-top:6px"><label for="p-ts">Text size <span class="num" style="color:var(--label-2)">${Math.round(state.text * 100)}%</span></label><input id="p-ts" type="range" min="0.85" max="1.5" step="0.05" value="${state.text}"></div>` : ''}
+        </section>
+        ${S ? `<section><h4>Simulated engine</h4>
+          <div class="row"><span>Speed</span><div class="segmented" role="radiogroup" aria-label="Simulation speed">${[['0.5', 'Slow'], ['1', 'Normal'], ['3', 'Fast']].map(([v, l]) => `<button role="radio" aria-checked="${String(S.proto.speed) === v}" data-sp="${v}">${l}</button>`).join('')}</div></div>
+          ${tog('p-fail', 'Fail next start', 'Shows the recovery flow', !!S.proto.failNextStart)}
+          ${tog('p-traf', 'API traffic', 'Other apps call this server', !!S.proto.traffic)}
+          <div class="row" style="padding-top:6px"><button class="btn" id="p-reset" style="width:100%">Reset demo data</button></div></section>` : ''}
+        ${opts.extra ? `<section>${opts.extra}</section>` : ''}`;
+    }
+    function open(v) { panel.hidden = !v; fab.setAttribute('aria-expanded', String(v)); if (v) render(); }
+    fab.addEventListener('click', () => open(panel.hidden));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { open(false); fab.focus(); } });
+    panel.addEventListener('click', (e) => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.ap) set('appearance', t.dataset.ap);
+      else if (t.dataset.ac) set('accent', t.dataset.ac);
+      else if (t.dataset.sp) S.setSpeed(+t.dataset.sp);
+      else if (t.id === 'p-rt') set('transparency', state.transparency === 'on' ? 'off' : 'on');
+      else if (t.id === 'p-rm') set('motion', state.motion === 'on' ? 'off' : 'on');
+      else if (t.id === 'p-ic') set('contrast', state.contrast === 'on' ? 'off' : 'on');
+      else if (t.id === 'p-fail') S.proto.failNextStart = !S.proto.failNextStart;
+      else if (t.id === 'p-traf') { S.proto.traffic = !S.proto.traffic; S.setTraffic(S.proto.traffic); }
+      else if (t.id === 'p-reset') return S.resetAll();
+      if (opts.onClick) opts.onClick(t, { set, open });
+      render();
+    });
+    panel.addEventListener('input', (e) => { if (e.target.id === 'p-ts') { set('text', +e.target.value); const sp = panel.querySelector('label[for=p-ts] span'); if (sp) sp.textContent = Math.round(state.text * 100) + '%'; } });
+    return { open, render, fab, panel };
+  }
+
+  window.Apple = { icon, state, set, onChange: (fn) => listeners.push(fn), mountPanel, ratio, hex2rgb, ACCENTS };
+})();
+</script>
+</head>
+<body>
+<div class="stage" id="stage"><div class="fit" id="fit">
+  <div class="phone" id="phone">
+    <div class="screen" id="screen" data-s="app">
+      <div id="app"><div id="page"></div><div id="banners"></div><nav id="tabbar" class="glass" aria-label="Main" role="tablist"></nav></div>
+      <section id="homescr" class="wall" aria-label="Home Screen"></section>
+      <section id="lockscr" class="wall" aria-label="Lock Screen"></section>
+      <div id="layer"></div>
+      <div id="toast" aria-live="polite"></div>
+      <div class="statusbar" aria-hidden="true"><span id="clock">9:41</span><span class="r"><svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg width="17" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 9a14 14 0 0 1 20 0M6 13a8.5 8.5 0 0 1 12 0"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></svg><svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.8" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="17" height="9" rx="2.5" fill="currentColor"/><rect x="25" y="4.5" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".5"/></svg></span></div>
+      <button class="island" id="island" aria-label="Live activity"></button>
+      <button class="homebar" id="homebar" data-act="homebar" aria-label="Go to Home Screen"></button>
+    </div>
+  </div>
+</div>
+<p class="caption" id="cap"><b>Splash for iPhone</b> is a remote for the model running on your Mac. Try Mac &rsaquo; Load a model, send a long answer, then use <b>Prototype &rsaquo; Generate, Then Show Lock Screen</b>.</p>
+</div>
+<script>/* Splash prototype backend — a self-contained simulation of the pieces of Splash a UI talks to:
+   the serve lifecycle (stopped → starting → ready → stopping | failed), model catalogue and downloads,
+   launch settings that mirror `splash serve` flags, streamed chat (thinking, tool calls, markdown),
+   a request scheduler with speculative-decoding metrics, logs, and optional agent traffic.
+   All numbers are illustrative. Exposes window.Sim. No dependencies. */
+(function () {
+  'use strict';
+  const LS = 'splash-proto-v3:' + (typeof location !== 'undefined' ? location.pathname : '');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms / Sim.proto.speed));
+
+  /* ───────────── static data ───────────── */
+  const MACHINE = { chip: 'Apple M5 Pro', gpuCores: 20, memGB: 48, budgetGB: 36 };
+
+  const MODELS = [
+    { id: 'qwen3.8-27b', name: 'Qwen3.8-27B', family: 'Qwen', hub: 'unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M', params: '27B dense', quant: 'UD-Q4_K_M', sizeGB: 16.8, draftGB: 1.9, minMemGB: 19.5, kvGB100k: 1.9, tps: 74, prefill: 363, ctx: 262144, vision: true, thinking: true, installed: true, blurb: 'Dense, strongest reasoning per GB. Best for careful coding.' },
+    { id: 'qwen3.6-35b-a3b', name: 'Qwen3.6-35B-A3B', family: 'Qwen', hub: 'unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M', params: '35B · 3B active', quant: 'UD-Q4_K_M', sizeGB: 21.4, draftGB: 1.6, minMemGB: 24, kvGB100k: 1.1, tps: 210, prefill: 2011, ctx: 262144, vision: true, thinking: true, installed: true, blurb: 'Mixture-of-experts. Fastest decode; ideal for agents.' },
+    { id: 'flint', name: 'Flint', family: 'Flint', hub: 'unsloth/flint-GGUF:UD-Q4_K_XL', params: '30B', quant: 'UD-Q4_K_XL', sizeGB: 18.3, draftGB: 1.4, minMemGB: 21, kvGB100k: 1.4, tps: 120, prefill: 900, ctx: 131072, vision: false, thinking: false, installed: true, blurb: 'Decides for itself when to think. Text only.' },
+    { id: 'qwen4-35b-a3b', name: 'Qwen4-35B-A3B', family: 'Qwen', hub: 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', params: '35B · 3B active', quant: 'UD-Q4_K_M', sizeGB: 21.9, draftGB: 1.7, minMemGB: 24.5, kvGB100k: 0.9, tps: 205, prefill: 2100, ctx: 1048576, vision: true, thinking: true, installed: false, blurb: 'Up to 1,048,576 tokens of context when memory permits.' },
+    { id: 'qwen3.8-flash-next', name: 'Qwen3.8-Flash-Next', family: 'Qwen', hub: 'ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0', params: 'Flash', quant: 'Q2_0', sizeGB: 11.2, draftGB: 1.2, minMemGB: 13.5, kvGB100k: 1.0, tps: 95, prefill: 1312, ctx: 262144, vision: true, thinking: true, installed: false, blurb: '2-bit weights: runs comfortably on 24 GB Macs.' },
+    { id: 'inkling-2-mini', name: 'Inkling-2-Mini', family: 'Inkling', hub: 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M', params: 'Mini', quant: 'UD-Q4_K_M', sizeGB: 7.4, draftGB: 0.9, minMemGB: 9.5, kvGB100k: 0.8, tps: 160, prefill: 1400, ctx: 131072, vision: true, thinking: true, installed: false, blurb: 'Small and quick; may still reason briefly.' },
+    { id: 'ornith-1.5-122b', name: 'Ornith-1.5-122B', family: 'Qwen', hub: 'unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL', params: '122B · 10B active', quant: 'UD-Q4_K_XL', sizeGB: 69.5, draftGB: 2.4, minMemGB: 33, kvGB100k: 2.1, tps: 38, prefill: 260, ctx: 262144, vision: false, thinking: true, installed: false, blurb: 'Largest. Streams experts from SSD; needs a big Mac.' },
+  ];
+
+  /* Mirrors `splash serve` options (server/serve_options.py). `def` is the default; `flag` how the CLI spells it. */
+  const SETTING_DEFS = [
+    { key: 'maxMemory', group: 'Memory & context', label: 'Max memory', flag: '--max-memory', type: 'select', options: ['Auto', '16G', '24G', '28G', '32G', '36G'], def: 'Auto', help: 'Cap Metal memory use. Auto sizes it to this Mac.' },
+    { key: 'maxContext', group: 'Memory & context', label: 'Context limit', flag: '--max-context', type: 'select', options: ['Auto', '32K', '100K', '256K', '1M'], def: 'Auto', help: 'Splash sizes context from free memory. Set to override.' },
+    { key: 'idleRelease', group: 'Memory & context', label: 'Release when idle', flag: '--idle-release', type: 'select', options: ['10m', '1m', '30m', 'Off'], def: '10m', help: 'Unload the model after this long without requests.' },
+    { key: 'languageOnly', group: 'Memory & context', label: 'Text only (skip vision)', flag: '--language-only', type: 'toggle', def: false, help: 'Do not load the vision tower. Saves memory.' },
+    { key: 'kvFormat', group: 'Precision', label: 'KV cache', flag: '--kv-format', type: 'select', options: ['INT8', 'BF16', 'NVFP4'], def: 'INT8', help: 'BF16 is exact but twice the size. NVFP4 is Qwen4 only.' },
+    { key: 'stateFormat', group: 'Precision', label: 'Recurrent state', flag: '--state-format', type: 'select', options: ['FP32', 'BF16'], def: 'FP32', help: 'BF16 halves recurrent state size.' },
+    { key: 'activations', group: 'Precision', label: 'Activations', flag: '--activations', type: 'select', options: ['Auto', 'BF16'], def: 'Auto', help: 'BF16 avoids 8-bit rounding in prefill.' },
+    { key: 'disableAne', group: 'Precision', label: 'Disable Neural Engine', flag: '--disable-ane', type: 'toggle', def: false, help: 'Prefill on the GPU alone.' },
+    { key: 'maxCacheDisk', group: 'Cache', label: 'SSD cache size', flag: '--max-cache-disk', type: 'select', options: ['Auto', '8G', '16G', '32G', 'Off'], def: 'Auto', help: 'Prefix and state cache on SSD (auto: up to 32 GiB).' },
+    { key: 'persistentCache', group: 'Cache', label: 'Keep cache across restarts', flag: '--persistent-cache', type: 'toggle', def: false, help: 'Off by default.' },
+    { key: 'lanes', group: 'Serving', label: 'Concurrent requests', flag: '--max-concurrent-requests', type: 'select', options: ['4', '2', '6', '8'], def: '4', help: 'Requests decoded at once. More lanes, more memory.' },
+    { key: 'port', group: 'Serving', label: 'Port', flag: '--port', type: 'text', def: '8000', help: 'Where the HTTP API and chat page listen.' },
+    { key: 'lan', group: 'Serving', label: 'Allow LAN access', flag: '--host 0.0.0.0', type: 'toggle', def: false, help: 'Listens on localhost without authentication by default.' },
+    { key: 'apiKey', group: 'Serving', label: 'Require API key', flag: '--api-key', type: 'toggle', def: false, help: 'Clients must send Authorization: Bearer …' },
+    { key: 'reasoning', group: 'Serving', label: 'Default reasoning', flag: '--default-reasoning-effort', type: 'select', options: ['Model default', 'None', 'Low', 'Medium', 'High'], def: 'Model default', help: 'Applied to requests that do not say.' },
+  ];
+  const AGENTS = [
+    { id: 'opencode', name: 'opencode', cmd: 'splash opencode', installed: true },
+    { id: 'claude', name: 'Claude Code', cmd: 'splash claude', installed: true },
+    { id: 'codex', name: 'Codex', cmd: 'splash codex', installed: false },
+    { id: 'hermes', name: 'Hermes', cmd: 'splash hermes', installed: false },
+    { id: 'pi', name: 'pi', cmd: 'splash pi', installed: false },
+  ];
+  const ENDPOINTS = [
+    { method: 'POST', path: '/v1/chat/completions', note: 'OpenAI Chat' },
+    { method: 'POST', path: '/v1/responses', note: 'OpenAI Responses' },
+    { method: 'POST', path: '/v1/messages', note: 'Anthropic Messages' },
+    { method: 'POST', path: '/v1/completions', note: 'Text completion' },
+    { method: 'GET', path: '/v1/models', note: 'Loaded model' },
+    { method: 'GET', path: '/status', note: 'Engine status' },
+    { method: 'GET', path: '/metrics', note: 'Prometheus metrics' },
+  ];
+
+  /* ───────────── event bus + persistence ───────────── */
+  const bus = {};
+  const on = (evt, fn) => { (bus[evt] = bus[evt] || new Set()).add(fn); return () => bus[evt].delete(fn); };
+  const emit = (evt, data) => { (bus[evt] || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } }); };
+  let saveTimer = 0;
+  const save = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(LS, JSON.stringify({
+          settings: Sim.settings, installed: MODELS.filter((m) => m.installed).map((m) => m.id),
+          chats: Sim.chats.map((c) => ({ ...c, messages: c.messages.map((m) => (m.status === 'streaming' || m.status === 'prefill' ? { ...m, status: 'stopped' } : m)) })),
+          lastModel: Sim.state.modelId || Sim.lastModel,
+        }));
+      } catch (e) { /* storage unavailable */ }
+    }, 200);
+  };
+
+  /* ───────────── formatting helpers ───────────── */
+  const fmt = {
+    gb: (v, d = 1) => `${v.toFixed(d)} GB`,
+    num: (v) => Math.round(v).toLocaleString('en-US'),
+    tps: (v) => (v >= 100 ? Math.round(v) : v.toFixed(1)),
+    ms: (v) => (v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`),
+    dur: (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`; },
+    ago: (t) => { const s = (Date.now() - t) / 1000; if (s < 45) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} d ago`; },
+    time: (t) => new Date(t).toLocaleTimeString('en-GB', { hour12: false }),
+    tokens: (t) => Math.max(1, Math.round(t.length / 3.8)),
+    ctx: (n) => (n >= 1048576 ? `${n / 1048576}M` : n >= 1024 ? `${Math.round(n / 1024)}K` : String(n)),
+  };
+
+  /* ───────────── markdown (streaming-safe) ───────────── */
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function hl(code, lang) {
+    if (/^(bash|sh|shell|text|json|)$/.test(lang || '')) return esc(code);
+    const keep = [];
+    const put = (cls, m) => { keep.push(`<span class="tok-${cls}">${m}</span>`); return `\u0000K${keep.length - 1}K\u0000`; };
+    let h = esc(code);
+    h = h.replace(/(#.*$|\/\/.*$)/gm, (m) => put('c', m));
+    h = h.replace(/(&quot;.*?&quot;|'[^'\n]*')/g, (m) => put('s', m));
+    h = h.replace(/\b(def|return|import|from|class|if|elif|else|for|while|in|not|and|or|with|as|try|except|raise|lambda|const|let|var|function|async|await|yield|None|True|False|self|print)\b/g, '<span class="tok-k">$1</span>');
+    h = h.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-n">$1</span>');
+    return h.replace(/\u0000K(\d+)K\u0000/g, (_, i) => keep[i]);
+  }
+  function inline(s) {
+    return esc(s)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }
+  function md(text) {
+    const out = [];
+    const parts = text.split(/(```[\w-]*\n[\s\S]*?(?:```|$))/);
+    for (const part of parts) {
+      const f = /^```([\w-]*)\n([\s\S]*?)(```)?$/.exec(part);
+      if (f) {
+        const code = f[2].replace(/\n$/, '');
+        out.push(`<div class="codeblock"><div class="codehead"><span class="codelang">${esc(f[1] || 'text')}</span><button type="button" class="codecopy" data-copy="${esc(code).replace(/\n/g, '&#10;')}">Copy</button></div><pre><code>${hl(code, f[1])}</code></pre></div>`);
+        continue;
+      }
+      const blocks = part.split(/\n{2,}/);
+      for (const b of blocks) {
+        const t = b.trim();
+        if (!t) continue;
+        let m;
+        if ((m = /^(#{1,3})\s+(.*)$/.exec(t))) out.push(`<h${m[1].length + 2}>${inline(m[2])}</h${m[1].length + 2}>`);
+        else if (/^([-*]\s+.+(\n|$))+$/.test(t)) out.push(`<ul>${t.split('\n').map((l) => `<li>${inline(l.replace(/^[-*]\s+/, ''))}</li>`).join('')}</ul>`);
+        else if (/^(\d+\.\s+.+(\n|$))+$/.test(t)) out.push(`<ol>${t.split('\n').map((l) => `<li>${inline(l.replace(/^\d+\.\s+/, ''))}</li>`).join('')}</ol>`);
+        else out.push(`<p>${inline(t).replace(/\n/g, '<br>')}</p>`);
+      }
+    }
+    return out.join('');
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); } catch (e) {
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (_) { /* ignore */ } ta.remove();
+    }
+    emit('toast', { kind: 'ok', text: 'Copied to clipboard' });
+  }
+  /* Delegated handler for the Copy buttons md() renders. */
+  function bindCopy(root) {
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-copy]');
+      if (!b) return;
+      copy(b.getAttribute('data-copy'));
+      const old = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = old; }, 1200);
+    });
+  }
+
+  /* ───────────── core state ───────────── */
+  const Sim = {
+    machine: MACHINE, models: MODELS, settingDefs: SETTING_DEFS, agents: AGENTS, endpoints: ENDPOINTS, fmt, md, copy, bindCopy, on, emit,
+    proto: { speed: 1, failNextStart: false, traffic: false },
+    settings: Object.fromEntries(SETTING_DEFS.map((d) => [d.key, d.def])),
+    state: { phase: 'stopped', modelId: null, label: '', stepIndex: -1, steps: [], progress: 0, warm: { done: 0, total: 12 }, error: null, remedy: null, since: 0, ctx: 0 },
+    chats: [], requests: [], logs: [], downloads: {},
+    metrics: { now: { tps: 0, prefill: 0, ttft: 0, accept: 0, perCycle: 0, active: 0, queued: 0, memGB: 0, weightsGB: 0, kvGB: 0, cacheHit: 0, uptime: 0 }, history: { tps: [], accept: [], mem: [], kv: [] }, totals: { requests: 0, tokens: 0 } },
+    lastModel: 'qwen3.8-27b',
+  };
+  const model = (id) => MODELS.find((m) => m.id === id);
+  Sim.model = model;
+  Sim.activeModel = () => model(Sim.state.modelId);
+  Sim.isReady = () => Sim.state.phase === 'ready';
+  Sim.statusText = () => {
+    const s = Sim.state, m = Sim.activeModel();
+    switch (s.phase) {
+      case 'ready': return `Ready · ${m.name}`;
+      case 'starting': return s.label;
+      case 'stopping': return 'Stopping…';
+      case 'failed': return 'Start failed';
+      default: return 'Stopped';
+    }
+  };
+
+  function log(text, level = 'info') {
+    const e = { t: Date.now(), text, level };
+    Sim.logs.push(e); if (Sim.logs.length > 400) Sim.logs.shift();
+    emit('log', e);
+  }
+  const setState = (patch) => { Object.assign(Sim.state, patch); emit('state', Sim.state); };
+
+  /* ───────────── settings ───────────── */
+  Sim.setSetting = (key, value) => { Sim.settings[key] = value; emit('settings', Sim.settings); save(); };
+  Sim.resetSettings = () => { SETTING_DEFS.forEach((d) => { Sim.settings[d.key] = d.def; }); emit('settings', Sim.settings); save(); };
+  Sim.nonDefault = () => SETTING_DEFS.filter((d) => Sim.settings[d.key] !== d.def);
+  Sim.cli = (modelId) => {
+    const m = model(modelId || Sim.state.modelId || Sim.lastModel);
+    const args = [`splash serve --model ${m.hub}`];
+    for (const d of Sim.nonDefault()) {
+      const v = Sim.settings[d.key];
+      if (d.type === 'toggle') { if (v) args.push(d.flag); } else args.push(`${d.flag} ${/\d/.test(v) ? v : String(v).toLowerCase()}`);
+    }
+    return args.join(' \\\n  ');
+  };
+  const parseGB = (s) => (s === 'Auto' ? null : parseFloat(s));
+  const parseCtx = (s) => (s === 'Auto' ? null : s === '1M' ? 1000000 : parseInt(s, 10) * 1024);
+  Sim.plan = (modelId) => {
+    const m = model(modelId), cap = parseGB(Sim.settings.maxMemory), budget = cap || MACHINE.budgetGB;
+    const want = parseCtx(Sim.settings.maxContext);
+    const room = budget - m.minMemGB - m.draftGB * 0.2;
+    const autoCtx = clamp(Math.floor((room / m.kvGB100k) * 100000 / 4096) * 4096, 0, m.ctx);
+    const ctx = want || autoCtx;
+    const needGB = m.minMemGB + m.draftGB * 0.2 + (m.kvGB100k * ctx) / 100000;
+    return { budget, ctx: Math.min(ctx, m.ctx), needGB, fits: needGB <= budget + 0.01 && ctx >= 4096, autoCtx };
+  };
+
+  /* ───────────── models: download / remove ───────────── */
+  Sim.download = async (id) => {
+    const m = model(id);
+    if (m.installed || Sim.downloads[id]) return;
+    const total = (m.sizeGB + m.draftGB) * 1e9;
+    Sim.downloads[id] = { done: 0, total, cancelled: false };
+    log(`Downloading · ${m.hub}`);
+    emit('models', MODELS);
+    const d = Sim.downloads[id];
+    while (d.done < total && !d.cancelled) {
+      await sleep(120);
+      d.done = Math.min(total, d.done + total / (30 + m.sizeGB));
+      emit('download', { id, ...d });
+    }
+    delete Sim.downloads[id];
+    if (!d.cancelled) { m.installed = true; log(`Prepared · ${m.name}`); emit('toast', { kind: 'ok', text: `${m.name} is ready to serve` }); }
+    emit('models', MODELS); save();
+  };
+  Sim.cancelDownload = (id) => { if (Sim.downloads[id]) Sim.downloads[id].cancelled = true; };
+  Sim.removeModel = (id) => {
+    if (Sim.state.modelId === id && Sim.state.phase !== 'stopped') return false;
+    model(id).installed = false; emit('models', MODELS); save(); return true;
+  };
+
+  /* ───────────── server lifecycle ───────────── */
+  let runToken = 0;
+  Sim.startServer = async (id) => {
+    const m = model(id);
+    if (!m || ['starting', 'stopping'].includes(Sim.state.phase)) return;
+    if (Sim.state.phase === 'ready') await Sim.stopServer();
+    const token = ++runToken;
+    Sim.lastModel = id;
+    const cancelled = () => token !== runToken;
+    const needsDl = !m.installed;
+    const steps = [...(needsDl ? ['Downloading'] : ['Verifying']), 'Loading weights', 'Warming up', 'Ready'];
+    setState({ phase: 'starting', modelId: id, steps, stepIndex: 0, progress: 0, label: steps[0], error: null, remedy: null, warm: { done: 0, total: 12 }, since: Date.now() });
+    log(`Loading · ${m.hub}`);
+    if (needsDl) {
+      const p = Sim.download(id);
+      const t = setInterval(() => { const d = Sim.downloads[id]; if (d) setState({ progress: d.done / d.total, label: `Downloading · ${fmt.gb(d.done / 1e9)} of ${fmt.gb(d.total / 1e9)}` }); }, 150);
+      await p; clearInterval(t);
+      if (cancelled() || !m.installed) return setState({ phase: 'stopped', label: '', modelId: null });
+    } else {
+      for (let i = 1; i <= 10 && !cancelled(); i++) { setState({ progress: i / 10, label: `Verifying · ${m.name}` }); await sleep(60); }
+    }
+    if (cancelled()) return;
+    const plan = Sim.plan(id);
+    setState({ stepIndex: 1, progress: 0, label: 'Loading weights' });
+    const loadMs = 900 + m.sizeGB * 70;
+    for (let i = 1; i <= 20 && !cancelled(); i++) { setState({ progress: i / 20, label: `Loading weights · ${fmt.gb(m.sizeGB * i / 20)} of ${fmt.gb(m.sizeGB)}` }); await sleep(loadMs / 20); }
+    if (cancelled()) return;
+    if (Sim.proto.failNextStart || !plan.fits) {
+      const forced = Sim.proto.failNextStart && plan.fits;
+      Sim.proto.failNextStart = false;
+      const need = plan.needGB.toFixed(1), have = plan.budget.toFixed(0);
+      const remedy = parseGB(Sim.settings.maxMemory) ? { kind: 'memoryLimit', title: 'Start Without a Limit', value: 'Auto' }
+        : { kind: 'autoContext', title: 'Start with Auto Context', value: 'Auto' };
+      log(`Error · not enough memory: needs ${need} GB, budget is ${have} GB`, 'error');
+      return setState({ phase: 'failed', error: { kind: 'memory', message: forced ? `Metal could not allocate ${m.name}'s weights (simulated failure). Free some memory or lower the context, then try again.` : `${m.name} needs about ${need} GB${plan.ctx >= 4096 ? ` with a ${fmt.ctx(plan.ctx)}-token context` : ' even with the smallest context'}, but this Mac can give Splash ${have} GB.`, needGB: +need, haveGB: +have }, remedy, label: 'Not enough memory' });
+    }
+    setState({ stepIndex: 2, progress: 0, label: 'Warming up · 0 of 12 steps', ctx: plan.ctx });
+    for (let i = 1; i <= 12 && !cancelled(); i++) { await sleep(170); setState({ warm: { done: i, total: 12 }, progress: i / 12, label: `Warming up · ${i} of 12 steps` }); log(`Warming up · ${i} of 12 steps`); }
+    if (cancelled()) return;
+    setState({ phase: 'ready', stepIndex: 3, progress: 1, label: 'Ready', since: Date.now(), ctx: plan.ctx });
+    log(`Ready · ${Sim.settings.lanes} lanes · ${fmt.ctx(plan.ctx)} context · http://127.0.0.1:${Sim.settings.port}`);
+    save();
+  };
+  Sim.applyRemedy = () => {
+    const r = Sim.state.remedy; if (!r) return;
+    if (r.kind === 'memoryLimit') Sim.setSetting('maxMemory', 'Auto'); else Sim.setSetting('maxContext', 'Auto');
+    Sim.proto.failNextStart = false;
+    return Sim.startServer(Sim.state.modelId);
+  };
+  Sim.stopServer = async () => {
+    if (['stopped', 'stopping'].includes(Sim.state.phase)) return;
+    runToken++;
+    setState({ phase: 'stopping', label: 'Stopping…' });
+    Sim.requests.filter((r) => ['queued', 'prefill', 'decode'].includes(r.status)).forEach((r) => finish(r, 'error', 'Server stopped'));
+    log('Stopping · flushing caches');
+    await sleep(750);
+    setState({ phase: 'stopped', modelId: null, label: '', progress: 0, error: null, remedy: null });
+    Sim.metrics.now = { ...Sim.metrics.now, tps: 0, active: 0, queued: 0, memGB: 0, weightsGB: 0, kvGB: 0 };
+    log('Stopped');
+  };
+  Sim.switchModel = (id) => Sim.startServer(id);
+
+  /* ───────────── response scripts ───────────── */
+  function compose(prompt, hasImage, m, reasoning) {
+    const p = prompt.toLowerCase();
+    const thinking = reasoning && m.thinking ? 'The user wants a clear answer. Let me work out the key points first, check them against what I know, then decide the order: the short version up front, detail after, and a concrete example if it helps. Keep it tight.' : '';
+    let segs;
+    if (hasImage && m.vision) segs = [{ k: 'text', t: 'I can see the image you attached. It shows a **clean, well-lit scene** with a clear subject in the centre and a soft background.\n\nA few things I notice:\n\n- The composition is balanced, with the subject slightly left of centre\n- Colours are muted, with one warm accent\n- There is no legible text, so I cannot read any labels\n\nTell me what you want from it — a description for alt text, a critique, or something to extract — and I will focus on that.' }];
+    else if (hasImage) segs = [{ k: 'text', t: `${m.name} is text-only, so it cannot read images. Switch to a model with vision (for example **Qwen3.8-27B**) and send it again.` }];
+    else if (/speculat|dflash|draft|decod/.test(p)) segs = [{ k: 'text', t: 'Speculative decoding lets a small **draft model** guess several tokens ahead, and the large target model **verifies all of them in one pass**.\n\n1. The draft proposes a short run of tokens\n2. The target scores every position at once, which costs about the same as producing one token\n3. Every guess that matches is kept; the first miss is replaced with the target\'s own token\n\nThe output is identical to running the target alone, but each pass yields several tokens instead of one.\n\n```python\ndef decode(target, draft, prompt, k=5):\n    out = list(prompt)\n    while not done(out):\n        guess = draft.propose(out, k)          # cheap\n        ok = target.verify(out, guess)         # one pass\n        out += guess[:ok] + [target.next(out, ok)]\n    return out\n```\n\nSplash pairs each model with a trained **DFlash2** draft, so acceptance stays high.' }];
+    else if (/code|python|function|script|sort|write a|implement|代码/.test(p)) segs = [{ k: 'text', t: 'Here is a small, dependency-free version:\n\n```python\nfrom collections import Counter\n\ndef top_words(text: str, n: int = 5) -> list[tuple[str, int]]:\n    """Return the n most common words, case-insensitive."""\n    words = [w.strip(".,!?;:").lower() for w in text.split()]\n    return Counter(w for w in words if w).most_common(n)\n\nprint(top_words("the cat and the hat and the bat", 2))\n# [(\'the\', 3), (\'and\', 2)]\n```\n\nIt runs in **O(n)** time. If you need Unicode-aware splitting, swap `split()` for a regex like `\\w+`.' }];
+    else if (/file|read|search|tool|weather|repo|open/.test(p)) segs = [
+      { k: 'text', t: 'Let me look at the project first.' },
+      { k: 'tool', name: 'read_file', args: { path: 'README.md', lines: '1-40' }, result: '# Splash\n\nA local inference engine for Apple silicon…\n\n## Quick start\n  brew install incoai/tap/splash', wait: 900 },
+      { k: 'text', t: 'The README describes **Splash**, a local engine for Apple silicon with an OpenAI- and Anthropic-compatible API. The quick start is a Homebrew install followed by `splash serve`.' }];
+    else segs = [{ k: 'text', t: `Happy to help with that. Here is a short answer to “${prompt.slice(0, 80)}${prompt.length > 80 ? '…' : ''}”:\n\nThe main idea is to **start from the simplest thing that works**, measure it, and only then add complexity.\n\n- Define what “good” looks like before you build\n- Change one thing at a time\n- Keep what the measurements support\n\nIf you share more detail I can be specific.` }];
+    return { thinking, segs };
+  }
+
+  /* ───────────── requests + scheduler ───────────── */
+  const ACTIVE = ['queued', 'prefill', 'decode'];
+  let reqSeq = 1;
+  function newRequest(o) {
+    const m = Sim.activeModel();
+    const r = { id: `req-${String(reqSeq++).padStart(4, '0')}`, source: 'chat', route: '/v1/chat/completions', model: m ? m.name : '', status: 'queued', promptTokens: 0, outTokens: 0, targetTokens: 200, ttft: 0, tps: 0, cached: 0, startedAt: Date.now(), endedAt: 0, error: '', acc: 0, queue: [], _t0: performance.now(), ...o };
+    Sim.requests.unshift(r); if (Sim.requests.length > 80) Sim.requests.pop();
+    Sim.metrics.totals.requests++;
+    emit('requests', Sim.requests);
+    return r;
+  }
+  function finish(r, status = 'done', error = '') {
+    if (!ACTIVE.includes(r.status)) return;
+    r.status = status; r.error = error; r.endedAt = Date.now();
+    const secs = Math.max(0.05, ((r.endedAt - r.startedAt) * Sim.proto.speed - r.ttft) / 1000);
+    r.tps = r.outTokens / secs;
+    log(`${r.route.startsWith('/v1') ? 'POST' : 'GET'} ${r.route} ${status === 'done' ? '200' : status === 'stopped' ? '499' : '503'} · ${r.outTokens} tok · ${fmt.tps(r.tps)} tok/s · ${r.source}`, status === 'error' ? 'error' : 'info');
+    if (r.msg) {
+      const msg = r.msg; msg.status = status === 'done' ? 'done' : status;
+      msg.parts.forEach((p) => { if (p.type === 'thinking') p.done = true; if (p.type === 'tool' && p.status === 'running') p.status = status === 'done' ? 'done' : 'cancelled'; });
+      msg.stats = { tokens: r.outTokens, tps: r.tps, ttft: r.ttft, cached: r.cached, model: r.model, perCycle: Sim.metrics.now.perCycle || 3 };
+      if (error) msg.error = error;
+      emit('message', { chatId: r.chatId, msg }); save();
+    }
+    emit('requests', Sim.requests);
+  }
+  function admit(r) {
+    const m = Sim.activeModel();
+    const prefillMs = Math.max(40, (r.promptTokens - r.cached) / m.prefill * 1000 + 55);
+    r.ttft = Math.round(prefillMs + (r.cached ? 30 : 0));
+    r.status = 'prefill'; r._prefillUntil = performance.now() + prefillMs / Sim.proto.speed;
+    emit('requests', Sim.requests);
+  }
+  function applyItem(r, it) {
+    const msg = r.msg; if (!msg) return;
+    if (it.open) { msg.parts.push(it.open); }
+    else if (it.chunk !== undefined) { const p = msg.parts[it.part]; p.text += it.chunk; }
+    emit('message', { chatId: r.chatId, msg });
+  }
+  let lastTick = performance.now(), winTokens = 0, winStart = performance.now(), lastTps = 0;
+  function tick() {
+    const now = performance.now(), dt = Math.min(0.2, (now - lastTick) / 1000) * Sim.proto.speed; lastTick = now;
+    const m = Sim.activeModel();
+    if (!Sim.isReady() || !m) return;
+    // admission
+    let lanes = parseInt(Sim.settings.lanes, 10);
+    const running = Sim.requests.filter((r) => r.status === 'prefill' || r.status === 'decode').length;
+    let free = lanes - running;
+    for (const r of [...Sim.requests].reverse()) if (r.status === 'queued' && free-- > 0) admit(r);
+    for (const r of Sim.requests) if (r.status === 'prefill' && now >= r._prefillUntil) { r.status = 'decode'; if (r.msg) { r.msg.status = 'streaming'; emit('message', { chatId: r.chatId, msg: r.msg }); } }
+    const decoding = Sim.requests.filter((r) => r.status === 'decode');
+    const n = decoding.length;
+    if (n) {
+      const agg = m.tps * (1 + 0.62 * (n - 1)) * Sim.speedFactor(); const per = agg / n;
+      for (const r of decoding) {
+        r.acc += per * dt * rnd(0.8, 1.2);
+        let k = Math.floor(r.acc); r.acc -= k;
+        if (r.msg) {
+          const q = r.queue;
+          while (k > 0 && q.length) {
+            const it = q[0];
+            if (it.wait !== undefined) { it.wait -= dt * 1000; if (it.wait <= 0) { it.done(); emit('message', { chatId: r.chatId, msg: r.msg }); q.shift(); continue; } break; }
+            applyItem(r, it); if (it.chunk !== undefined) { r.outTokens++; winTokens++; k--; } q.shift();
+          }
+          if (!q.length) finish(r);
+        } else {
+          const take = Math.min(k, r.targetTokens - r.outTokens); r.outTokens += take; winTokens += take;
+          if (r.outTokens >= r.targetTokens) finish(r);
+        }
+      }
+    }
+    // metrics window (every 500 ms)
+    if (now - winStart >= 500) {
+      const secs = (now - winStart) / 1000; const inst = winTokens / secs; winTokens = 0; winStart = now;
+      lastTps = lastTps * 0.4 + inst * 0.6;
+      const M = Sim.metrics, H = M.history, w = m.sizeGB + m.draftGB;
+      const ctxTok = Sim.requests.filter((r) => ACTIVE.includes(r.status)).reduce((s, r) => s + r.promptTokens + r.outTokens, 0);
+      const kv = (m.kvGB100k * (ctxTok + 6000)) / 100000;
+      const spec = n ? clamp(M.now.accept * 0.7 + rnd(0.64, 0.8) * 0.3, 0.5, 0.9) : M.now.accept;
+      Object.assign(M.now, { tps: lastTps < 0.5 ? 0 : lastTps, accept: spec || 0.72, perCycle: 1 + (spec || 0.72) * 4.6, active: Sim.requests.filter((r) => r.status === 'decode' || r.status === 'prefill').length, queued: Sim.requests.filter((r) => r.status === 'queued').length, weightsGB: w, kvGB: kv, memGB: w + kv + 1.3, prefill: Sim.requests.some((r) => r.status === 'prefill') ? m.prefill * rnd(0.9, 1.05) : 0, uptime: (Date.now() - Sim.state.since) / 1000, cacheHit: 0.62 });
+      M.totals.tokens += 0;
+      const push = (a, v) => { a.push(v); if (a.length > 120) a.shift(); };
+      push(H.tps, M.now.tps); push(H.accept, M.now.accept); push(H.mem, M.now.memGB); push(H.kv, kv);
+      emit('metrics', M);
+    }
+  }
+  Sim.speedFactor = () => (Sim.settings.disableAne ? 1 : 1) * (Sim.settings.kvFormat === 'BF16' ? 0.96 : 1);
+  setInterval(tick, 40);
+
+  /* Idle sampling so charts keep moving when nothing runs */
+  setInterval(() => {
+    if (Sim.isReady() || performance.now() - winStart < 900) return;
+    emit('metrics', Sim.metrics);
+  }, 1000);
+
+  /* ───────────── chats ───────────── */
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  Sim.chat = (id) => Sim.chats.find((c) => c.id === id);
+  Sim.newChat = () => {
+    const c = { id: uid(), title: 'New chat', created: Date.now(), updated: Date.now(), messages: [] };
+    Sim.chats.unshift(c); emit('chats', Sim.chats); save(); return c;
+  };
+  Sim.deleteChat = (id) => { Sim.stop(id); Sim.chats = Sim.chats.filter((c) => c.id !== id); emit('chats', Sim.chats); save(); };
+  Sim.renameChat = (id, title) => { const c = Sim.chat(id); if (c && title.trim()) { c.title = title.trim(); emit('chats', Sim.chats); save(); } };
+  Sim.clearChats = () => { Sim.chats.forEach((c) => Sim.stop(c.id)); Sim.chats = []; emit('chats', Sim.chats); save(); };
+  Sim.ctxTokens = (chat) => chat.messages.reduce((s, m) => s + m.parts.reduce((t, p) => t + (p.text ? fmt.tokens(p.text) : 0), 0) + (m.images ? m.images.length * 256 : 0), 0);
+  Sim.canChat = () => Sim.isReady();
+  Sim.busy = (chatId) => { const c = Sim.chat(chatId); return !!c && c.messages.some((m) => m.status === 'streaming' || m.status === 'prefill'); };
+
+  Sim.send = (chatId, { text = '', images = [], reasoning = true } = {}) => {
+    const chat = Sim.chat(chatId); text = text.trim();
+    if (!chat || (!text && !images.length)) return null;
+    if (!Sim.isReady()) { emit('toast', { kind: 'warn', text: 'Start a model first' }); return null; }
+    if (Sim.busy(chatId)) return null;
+    const m = Sim.activeModel();
+    const user = { id: uid(), role: 'user', parts: [{ type: 'text', text }], images, status: 'done', t: Date.now() };
+    chat.messages.push(user);
+    if (chat.title === 'New chat') chat.title = text.slice(0, 44) || 'Image';
+    return runAssistant(chat, text, images.length > 0, reasoning, m);
+  };
+  function runAssistant(chat, text, hasImage, reasoning, m) {
+    const cached = Math.min(Sim.ctxTokens(chat) - fmtTok(text), Math.floor(Sim.ctxTokens(chat) * 0.9));
+    const msg = { id: uid(), role: 'assistant', parts: [], status: 'prefill', t: Date.now(), model: m.name, reasoning };
+    chat.messages.push(msg); chat.updated = Date.now();
+    const { thinking, segs } = compose(text, hasImage, m, reasoning);
+    const r = newRequest({ chatId: chat.id, msg, promptTokens: Sim.ctxTokens(chat), cached: Math.max(0, cached), source: 'chat' });
+    const chunks = (s) => s.match(/\s+|[^\s]{1,4}/g) || [];
+    if (thinking) { const part = { type: 'thinking', text: '', done: false }; r.queue.push({ open: part }); const idx = 0; chunks(thinking).forEach((c) => r.queue.push({ part: idx, chunk: c })); r.queue.push({ wait: 1, done: () => { part.done = true; } }); }
+    segs.forEach((s) => {
+      if (s.k === 'text') { const part = { type: 'text', text: '' }; const idx = () => msg.parts.indexOf(part); r.queue.push({ open: part }); chunks(s.t).forEach((c) => r.queue.push({ get part() { return idx(); }, chunk: c })); }
+      else { const part = { type: 'tool', name: s.name, args: s.args, result: null, status: 'running' }; r.queue.push({ open: part }); r.queue.push({ wait: s.wait, done: () => { part.status = 'done'; part.result = s.result; } }); }
+    });
+    r.targetTokens = r.queue.filter((q) => q.chunk !== undefined).length;
+    emit('chats', Sim.chats); emit('message', { chatId: chat.id, msg }); save();
+    return r;
+  }
+  const fmtTok = (t) => fmt.tokens(t || ' ');
+  Sim.stop = (chatId) => {
+    Sim.requests.filter((r) => r.chatId === chatId && ACTIVE.includes(r.status)).forEach((r) => finish(r, 'stopped'));
+  };
+  Sim.cancelRequest = (id) => { const r = Sim.requests.find((x) => x.id === id); if (r) finish(r, 'stopped'); };
+  Sim.regenerate = (chatId) => {
+    const chat = Sim.chat(chatId); if (!chat || Sim.busy(chatId) || !Sim.isReady()) return null;
+    while (chat.messages.length && chat.messages[chat.messages.length - 1].role === 'assistant') chat.messages.pop();
+    const last = chat.messages[chat.messages.length - 1]; if (!last) return null;
+    emit('chats', Sim.chats);
+    return runAssistant(chat, last.parts[0].text, !!(last.images && last.images.length), true, Sim.activeModel());
+  };
+  Sim.deleteMessage = (chatId, msgId) => { const c = Sim.chat(chatId); if (!c) return; c.messages = c.messages.filter((m) => m.id !== msgId); emit('chats', Sim.chats); save(); };
+
+  /* ───────────── agent traffic (for monitor views) ───────────── */
+  let trafficTimer = 0;
+  Sim.setTraffic = (on) => {
+    Sim.proto.traffic = on; clearInterval(trafficTimer);
+    if (!on) return;
+    const srcs = [['opencode', '/v1/chat/completions'], ['claude', '/v1/messages'], ['opencode', '/v1/responses'], ['curl', '/v1/chat/completions']];
+    trafficTimer = setInterval(() => {
+      if (!Sim.isReady()) return;
+      if (Sim.requests.filter((r) => ACTIVE.includes(r.status)).length >= parseInt(Sim.settings.lanes, 10) + 2) return;
+      const [source, route] = srcs[Math.floor(Math.random() * srcs.length)];
+      const pt = Math.round(rnd(1200, 9000)); newRequest({ source, route, promptTokens: pt, cached: Math.round(pt * rnd(0.55, 0.97)), targetTokens: Math.round(rnd(60, 600)) });
+    }, 1100);
+  };
+  Sim.setSpeed = (s) => { Sim.proto.speed = s; };
+
+  /* ───────────── API playground helpers ───────────── */
+  Sim.curl = (endpoint = '/v1/chat/completions') => {
+    const m = Sim.activeModel() || model(Sim.lastModel);
+    if (endpoint === '/v1/messages') return `curl http://127.0.0.1:${Sim.settings.port}/v1/messages \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n    "model": "${m.hub}",\n    "max_tokens": 256,\n    "messages": [{"role": "user", "content": "Explain speculative decoding in one sentence."}]\n  }'`;
+    return `curl http://127.0.0.1:${Sim.settings.port}${endpoint} \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n    "model": "${m.hub}",\n    "messages": [{"role": "user", "content": "Explain speculative decoding in one sentence."}]\n  }'`;
+  };
+  Sim.callApi = async (endpoint) => {
+    if (!Sim.isReady()) return { status: 503, body: { error: { message: 'Splash is not serving a model.' } }, ms: 4 };
+    const m = Sim.activeModel();
+    if (endpoint === '/v1/models') return { status: 200, ms: 6, body: { object: 'list', data: [{ id: m.hub, object: 'model', owned_by: 'splash' }] } };
+    if (endpoint === '/status') return { status: 200, ms: 5, body: { ready: true, model: m.hub, lanes: +Sim.settings.lanes, max_context: Sim.state.ctx, memory_gb: +Sim.metrics.now.memGB.toFixed(1), uptime_s: Math.round(Sim.metrics.now.uptime) } };
+    const r = newRequest({ source: 'playground', route: endpoint, promptTokens: 24, targetTokens: 28 });
+    await new Promise((res) => { const off = on('requests', () => { if (!ACTIVE.includes(r.status)) { off(); res(); } }); });
+    const content = 'Speculative decoding has a small draft model guess several tokens that the large model then verifies in a single pass.';
+    return { status: 200, ms: Math.round(r.ttft + (r.endedAt - r.startedAt - r.ttft)), body: endpoint === '/v1/messages' ? { id: 'msg_01', type: 'message', role: 'assistant', model: m.hub, content: [{ type: 'text', text: content }], stop_reason: 'end_turn', usage: { input_tokens: 24, output_tokens: r.outTokens } } : { id: 'chatcmpl-01', object: 'chat.completion', model: m.hub, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 24, completion_tokens: r.outTokens, total_tokens: 24 + r.outTokens } } };
+  };
+
+  /* ───────────── init: restore or seed ───────────── */
+  function seed() {
+    const mk = (role, text, extra = {}) => ({ id: uid(), role, parts: [{ type: 'text', text }], images: [], status: 'done', t: Date.now() - 3600e3, ...extra });
+    const c1 = { id: uid(), title: 'Explain speculative decoding', created: Date.now() - 7200e3, updated: Date.now() - 7000e3, messages: [mk('user', 'Explain speculative decoding in two sentences.'), mk('assistant', 'A small **draft model** guesses several upcoming tokens, and the large model checks all of them in one pass, keeping every guess that matches. The output is identical to running the large model alone, but each pass yields several tokens instead of one.', { model: 'Qwen3.8-27B', stats: { tokens: 52, tps: 73.4, ttft: 210, cached: 0, model: 'Qwen3.8-27B', perCycle: 3.4 } })] };
+    const c2 = { id: uid(), title: 'Python: top words', created: Date.now() - 86400e3, updated: Date.now() - 86000e3, messages: [mk('user', 'Write a python function for the most common words'), mk('assistant', 'Here is a compact version:\n\n```python\nfrom collections import Counter\n\ndef top_words(text, n=5):\n    return Counter(text.lower().split()).most_common(n)\n```', { model: 'Qwen3.6-35B-A3B', stats: { tokens: 61, tps: 205.1, ttft: 140, cached: 0, model: 'Qwen3.6-35B-A3B', perCycle: 3.7 } })] };
+    return [c1, c2];
+  }
+  try {
+    const s = JSON.parse(localStorage.getItem(LS) || 'null');
+    if (s) {
+      Object.assign(Sim.settings, s.settings || {});
+      if (s.installed) MODELS.forEach((m) => { m.installed = s.installed.includes(m.id); });
+      Sim.chats = s.chats && s.chats.length ? s.chats : seed();
+      Sim.lastModel = s.lastModel || Sim.lastModel;
+    } else Sim.chats = seed();
+  } catch (e) { Sim.chats = seed(); }
+  Sim.resetAll = () => { try { localStorage.removeItem(LS); } catch (e) { /* ignore */ } location.reload(); };
+  log('Splash prototype · simulated engine, illustrative numbers');
+  log(`${MACHINE.chip} · ${MACHINE.gpuCores}-core GPU · ${MACHINE.memGB} GB`);
+  window.Sim = Sim;
+})();
+</script>
+<script>
+(function () {
+  'use strict';
+  const S = window.Sim, A = window.Apple, F = S.fmt;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const I = (n, sz, c) => A.icon(n, sz, c);
+  const ACTIVE = ['queued', 'prefill', 'decode'];
+
+  /* filled variants for the selected tab (HIG tab-bars: prefer filled symbols) */
+  const FILLED = {
+    bubble: '<path d="M5.5 5h13a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2h-6l-4.2 3.4V17h-2.8a2.2 2.2 0 0 1-2.2-2.2V7.2A2.2 2.2 0 0 1 5.5 5z" fill="currentColor"/>',
+    cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="currentColor"/><path d="M12 12l8-4.5M12 12L4 7.5M12 12v9" stroke="var(--canvas)" stroke-width="1.4"/>',
+    display: '<rect x="3" y="4.5" width="18" height="12" rx="2.2" fill="currentColor"/><path d="M9 20h6M12 16.5V20"/>',
+  };
+  const tabIcon = (n, sel) => (sel ? `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${FILLED[n]}</svg>` : I(n));
+
+  const MACS = [
+    { id: 'studio', name: 'Studio Mac', chip: 'Apple M5 Pro · 48 GB', host: 'studio-mac.local', locked: false, up: true },
+    { id: 'mini', name: 'Office Mac mini', chip: 'Apple M4 · 32 GB', host: 'office-mini.local', locked: true, up: true },
+    { id: 'air', name: 'MacBook Air', chip: 'Apple M3 · 24 GB', host: 'macbook-air.local', locked: false, up: false },
+  ];
+  const TABS = [['chats', 'Chats', 'bubble'], ['models', 'Models', 'cube'], ['mac', 'Mac', 'display']];
+  const SUGGEST = [['Explain speculative decoding', 'sparkles'], ['Write a Python function that finds the most common words', 'terminal'], ['Read the README and summarise it with a tool', 'wrench']];
+
+  const ui = {
+    screen: 'app', tab: 'chats', chatId: null, sub: null, search: '', edit: false, sheet: null, menu: null, actions: null,
+    conn: { mac: null, status: 'none' }, step: 'intro', scanning: false, permAsked: false, permDenied: false, connecting: null, keyErr: '',
+    images: [], think: true, open: {}, fb: {}, applied: null, isl: 'compact', la: null, pending: null, drafts: {},
+  };
+  let swipedAt = 0;
+
+  /* ------------------------------------------------------------ helpers */
+  const mac = () => ui.conn.mac;
+  const online = () => ui.conn.status === 'connected';
+  const macName = () => (mac() ? mac().name : 'your Mac');
+  const chatGen = () => S.requests.find((r) => r.source === 'chat' && ACTIVE.includes(r.status));
+  const anyGen = () => S.requests.find((r) => ACTIVE.includes(r.status));
+  const curChat = () => (ui.chatId ? S.chat(ui.chatId) : null);
+  const budget = () => S.plan(S.state.modelId || S.lastModel).budget;
+  const fit = (m) => { const p = S.plan(m.id); return { ...p, ok: p.fits, text: p.fits ? `Fits · ${p.needGB.toFixed(0)} of ${p.budget} GB` : `Needs ${p.needGB.toFixed(0)} GB · Mac allows ${p.budget}` }; };
+  const ctxUsed = () => { const g = S.requests.filter((r) => ACTIVE.includes(r.status)); if (g.length) return g.reduce((s, r) => s + r.promptTokens + r.outTokens, 0); const c = curChat(); return c ? S.ctxTokens(c) : 0; };
+  const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(Math.round(n)));
+  let toastT = 0;
+  function toast(text, undo) {
+    const el = $('#toast'); clearTimeout(toastT);
+    el.innerHTML = `<div class="toast glass" role="status"><span>${esc(text)}</span>${undo ? '<button class="b" data-act="undo">Undo</button>' : ''}</div>`;
+    ui.undo = undo || null;
+    toastT = setTimeout(() => { el.innerHTML = ''; ui.undo = null; }, undo ? 6000 : 2600);
+  }
+  S.on('toast', (d) => toast(d.text));
+
+  /* accent-derived colours with computed contrast (white on bubble/prominent >= 4.5, links >= 4.5 on grouped bg) */
+  function paintTokens() {
+    const dark = document.documentElement.dataset.scheme === 'dark';
+    const base = A.hex2rgb(A.state.accent && A.ACCENTS[A.state.accent]);
+    const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+    const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+    let b = base, n = 0; while (A.ratio(b, [255, 255, 255]) < 4.6 && n++ < 40) b = mixc(b, [0, 0, 0], 0.05);
+    const bg = dark ? [62, 62, 66] : [224, 224, 230]; /* worst case: tinted fill on a card */
+    let l = base; n = 0; while (A.ratio(l, bg) < 4.6 && n++ < 40) l = mixc(l, dark ? [255, 255, 255] : [0, 0, 0], 0.05);
+    const p = $('#phone').style; p.setProperty('--prom', hex(b)); p.setProperty('--bubble', hex(b)); p.setProperty('--link', hex(l)); p.setProperty('--on-prom', '#ffffff');
+    const ph = $('#phone'); ph.style.setProperty('--link', hex(l));
+  }
+
+  /* ------------------------------------------------------------ rendering */
+  function render() {
+    const scr = $('#screen'); scr.dataset.s = ui.screen;
+    $('#homebar').setAttribute('aria-label', ui.screen === 'lock' ? 'Unlock and Open Splash' : 'Go to Home Screen');
+    if (ui.screen === 'home') renderHome(); if (ui.screen === 'lock') renderLock();
+    renderPage(); renderChrome(); renderLayer(); renderIsland();
+  }
+  function renderPage() {
+    const page = $('#page'); const old = $('.scroller', page); const top = old ? old.scrollTop : 0; const keep = ui.keepScroll !== false;
+    let html;
+    if (!mac()) html = connectHTML();
+    else if (ui.tab === 'chats') html = ui.chatId && curChat() ? chatHTML() : chatsHTML();
+    else if (ui.tab === 'models') html = modelsHTML();
+    else html = ui.sub === 'settings' ? settingsHTML() : macHTML();
+    page.innerHTML = html;
+    const sc = $('.scroller', page);
+    if (sc) { if (keep) sc.scrollTop = top; const nav = $('.nav', page); if (nav) { const f = () => nav.classList.toggle('scrolled', sc.scrollTop > 36); f(); sc.addEventListener('scroll', f, { passive: true }); } }
+    ui.keepScroll = true;
+    if (ui.tab === 'chats' && curChat() && mac()) { const m = $('#msgs-sc'); if (m && ui.stick !== false) m.scrollTop = m.scrollHeight; paintComposer(); }
+    if (ui.pendingFocus) { const el = $(ui.pendingFocus); if (el) el.focus(); ui.pendingFocus = null; }
+  }
+  function renderChrome() {
+    const inChat = mac() && ui.tab === 'chats' && curChat();
+    const tb = $('#tabbar'); tb.hidden = !mac() || !!inChat || ui.sub === 'settings';
+    tb.innerHTML = TABS.map(([k, l, ic]) => `<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${ui.tab === k}" aria-label="${l}">${tabIcon(ic, ui.tab === k)}<span>${l}</span></button>`).join('');
+    const b = []; const g = chatGen();
+    if (mac() && ui.conn.status === 'reconnecting') b.push(`<div class="banner glass" role="status"><span class="spinner"></span><span class="t">Reconnecting to ${esc(macName())}…</span></div>`);
+    if (mac() && ui.conn.status === 'asleep') b.push(`<div class="banner glass" role="status">${I('power', 20)}<span class="t"><b>${esc(macName())} is asleep.</b> Wake it to keep chatting.</span><button class="b" data-act="wake">Wake</button></div>`);
+    if (mac() && online() && g && !(ui.tab === 'chats' && ui.chatId === g.chatId)) {
+      const c = S.chat(g.chatId);
+      b.push(`<button class="banner glass" data-act="open-gen" aria-label="Open the chat being generated"><span class="livedot"></span><span class="t">Generating on ${esc(macName())}<br><span class="sec num" id="gen-tps">${F.tps(S.metrics.now.tps)} tok/s${c ? ' · ' + esc(c.title.slice(0, 24)) : ''}</span></span>${I('chev-right', 18)}</button>`);
+    }
+    $('#banners').innerHTML = b.join(''); $('#page').dataset.banner = b.length ? '1' : '0';
+  }
+  function renderLayer() {
+    const L = $('#layer'); let h = '';
+    if (ui.sheet) h += sheetHTML();
+    if (ui.menu) h += menuHTML();
+    if (ui.actions) h += actionsHTML();
+    L.innerHTML = h;
+    if (ui.sheet) { const sh = $('.sheet', L); if (sh) setDetent(sh, ui.sheet.detent || 'large', true); }
+  }
+
+  /* ---------- connect / first run ---------- */
+  function connectHTML() {
+    if (ui.step === 'intro') return `<div class="scroller" style="padding:0"><div class="onboard">
+      <div class="mark">${I('drop', 34)}</div>
+      <div><h1 class="large" style="margin:0 0 10px">Use Your Mac’s Models</h1>
+      <p class="t-body sec" style="margin:0">Splash runs large language models on your Mac. This app lets you chat with them from your iPhone, and shows what the Mac is doing while it thinks.</p></div>
+      <div class="group pad" style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;gap:12px;align-items:flex-start"><span class="link">${I('lock', 22)}</span><span class="t-call">Chats stay between this iPhone and your Mac. Nothing goes to the internet.</span></div>
+        <div style="display:flex;gap:12px;align-items:flex-start"><span class="link">${I('wifi', 22)}</span><span class="t-call">Your Mac and iPhone need to be on the same Wi‑Fi network.</span></div>
+      </div>
+      ${ui.permDenied ? `<div class="notice group" role="alert"><p class="t-head">Local Network Is Off</p><p class="t-sub sec">Splash can’t see your Mac without it. Turn it on in Settings, then come back and try again.</p></div>` : ''}
+      <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px"><button class="b prom block" data-act="find">${ui.permDenied ? 'Try Again' : 'Find My Mac'}</button>
+      <p class="t-foot sec" style="margin:0;text-align:center">Run <span class="mono">splash serve --host 0.0.0.0</span> on your Mac to make it available.</p></div></div></div>`;
+    const rows = MACS.map((m) => `<button class="macrow" data-act="pick-mac" data-id="${m.id}" ${m.up ? '' : 'disabled aria-disabled="true"'}>
+      <span class="ico">${I('display', 22)}</span><span class="sw-body"><span class="t-head">${esc(m.name)}</span><span class="t-foot sec">${esc(m.chip)}</span>
+      <span class="t-foot ${m.up ? 'sec' : 'orange'}">${m.up ? esc(m.host) : 'Not responding. Wake it or check that splash serve is running.'}</span></span>
+      ${m.up ? (m.locked ? `<span class="fitl t-foot sec">${I('lock', 16)} Key Required</span>` : I('chev-right', 18, 'chev')) : ''}</button>`).join('');
+    return `<div class="scroller" style="padding-top:calc(var(--sat) + 28px)"><h1 class="large">Choose a Mac</h1>
+      <p class="t-sub sec" style="margin:0 4px 16px">Macs on this Wi‑Fi network that are running Splash.</p>
+      ${ui.scanning ? `<div class="group"><div class="spin-row"><span class="spinner"></span><span class="t-call">Looking for Macs running Splash…</span></div></div>` : ui.connecting ? `<div class="group"><div class="spin-row"><span class="spinner"></span><span class="t-call">Connecting to ${esc(ui.connecting)}…</span></div></div>` : `<div class="group">${rows}</div><p class="foot">Only Macs on this network are shown. The lock means the Mac asks for an API key.</p>`}
+      <div style="margin-top:22px"><button class="b plain" data-act="back-intro">${I('chev-left', 18)} Back</button></div></div>`;
+  }
+
+  /* ---------- chats list ---------- */
+  function groupChats(list) {
+    const now = Date.now(), day = 86400e3; const g = { Today: [], Yesterday: [], Earlier: [] };
+    list.slice().sort((a, b) => b.updated - a.updated).forEach((c) => { const d = now - c.updated; (d < day ? g.Today : d < 2 * day ? g.Yesterday : g.Earlier).push(c); });
+    return g;
+  }
+  function preview(c) {
+    const m = [...c.messages].reverse().find((x) => x.parts.some((p) => p.type === 'text' && p.text));
+    if (!m) return 'No messages yet';
+    const t = m.parts.filter((p) => p.type === 'text').map((p) => p.text).join(' ').replace(/[`*#>]/g, '').replace(/\s+/g, ' ').trim();
+    return (m.role === 'user' ? 'You: ' : '') + t.slice(0, 100);
+  }
+  function swRow(cfg) {
+    const left = cfg.left ? `<div class="sw-bg l"><button class="${cfg.left.cls}" data-act="${cfg.left.act}" data-id="${cfg.id}" aria-label="${cfg.left.label} ${esc(cfg.aria)}">${I(cfg.left.icon, 22)}<span>${cfg.left.label}</span></button></div>` : '';
+    const right = cfg.right ? `<div class="sw-bg r"><button class="${cfg.right.cls}" data-act="${cfg.right.act}" data-id="${cfg.id}" aria-label="${cfg.right.label} ${esc(cfg.aria)}">${I(cfg.right.icon, 22)}<span>${cfg.right.label}</span></button></div>` : '';
+    return `<div class="swrow" data-id="${cfg.id}" data-l="${cfg.left ? 1 : 0}" data-r="${cfg.right ? 1 : 0}" data-ract="${cfg.right ? cfg.right.act : ''}">${left}${right}${cfg.main}</div>`;
+  }
+  function chatRows(list) {
+    const g = groupChats(list); let h = '';
+    for (const [name, items] of Object.entries(g)) {
+      if (!items.length) continue;
+      h += `<h2 class="hd">${name}</h2><div class="group">${items.map((c) => {
+        const busy = S.busy(c.id);
+        const main = ui.edit
+          ? `<div class="sw-main"><button class="sw-body" style="border:0;background:none;text-align:left;color:inherit;font:inherit;padding:0" data-act="open-chat" data-id="${c.id}"><span class="t-head truncate">${esc(c.title)}</span><span class="t-sub sec truncate">${esc(preview(c))}</span></button><span class="edit-acts"><button class="b icon plain" data-act="rename" data-id="${c.id}" aria-label="Rename ${esc(c.title)}">${I('pencil', 20)}</button><button class="b icon plain dest" data-act="del-chat" data-id="${c.id}" aria-label="Delete ${esc(c.title)}">${I('trash', 20)}</button></span></div>`
+          : `<button class="sw-main" data-act="open-chat" data-id="${c.id}" aria-label="${esc(c.title)}. ${esc(preview(c))}"><span class="sw-body"><span class="l1"><span class="t-head truncate">${esc(c.title)}</span><span class="t-foot sec" style="flex:none">${busy ? '<span class="livedot" style="display:inline-block"></span>' : F.ago(c.updated)}</span></span><span class="t-sub sec truncate">${esc(preview(c))}</span></span></button>`;
+        return swRow({ id: c.id, aria: c.title, main, left: ui.edit ? null : { cls: 'blue', act: 'rename', label: 'Rename', icon: 'pencil' }, right: ui.edit ? null : { cls: 'red', act: 'del-chat', label: 'Delete', icon: 'trash' } });
+      }).join('')}</div>`;
+    }
+    return h;
+  }
+  function chatsHTML() {
+    const q = ui.search.trim().toLowerCase();
+    const list = q ? S.chats.filter((c) => c.title.toLowerCase().includes(q) || preview(c).toLowerCase().includes(q)) : S.chats;
+    return `<header class="nav" id="nav"><div class="nav-l"><button class="b plain" data-act="edit">${ui.edit ? 'Done' : 'Edit'}</button></div><div class="nav-t t-head">Chats</div><div class="nav-r"><button class="b icon glassbtn prom" data-act="new-chat" aria-label="New Chat">${I('compose', 22)}</button></div></header>
+    <div class="scroller" id="sc" data-pull="1"><div class="pull" id="pull" aria-hidden="true" style="height:0;overflow:hidden;display:flex;justify-content:center;align-items:center"><span class="spinner"></span></div>
+      <h1 class="large">Chats</h1>
+      <!-- Search: a list-embedded field that scrolls away (stock iOS). Chats is one flat list, so filtering in place beats a separate Search tab. -->
+      <label class="search">${I('search', 20)}<input id="q" type="search" placeholder="Search Chats" aria-label="Search Chats" value="${esc(ui.search)}" autocomplete="off"></label>
+      <div id="list">${list.length ? chatRows(list) : emptyChats(q)}</div>
+      <p class="foot" style="text-align:center">Swipe a chat left to delete or right to rename, or tap Edit.</p></div>`;
+  }
+  function emptyChats(q) {
+    return `<div class="empty"><span class="ei">${I('bubble', 44)}</span><h2 class="t-title2">${q ? 'No Results' : 'No Chats Yet'}</h2><p class="t-body">${q ? `Nothing matches “${esc(q)}”. Try a different word.` : `Ask ${esc(macName())} something. Chats are saved on the Mac, so you can pick them up anywhere.`}</p>${q ? '' : '<button class="b prom" data-act="new-chat">Start a Chat</button>'}</div>`;
+  }
+
+  /* ---------- chat detail ---------- */
+  function chatHTML() {
+    const c = curChat(); const m = S.activeModel();
+    return `<header class="nav inline" id="nav"><div class="nav-l"><button class="b icon glassbtn" data-act="back" aria-label="Chats">${I('chev-left', 22)}</button></div>
+      <div class="nav-t t-head truncate" style="max-width:200px"><span class="truncate" style="display:block">${esc(c.title)}</span><small class="t-cap truncate">${online() && S.isReady() ? esc(m.name) : 'No model loaded'}</small></div>
+      <div class="nav-r"><button class="b icon glassbtn" data-act="chat-menu" aria-label="More" aria-haspopup="menu">${I('ellipsis', 22)}</button></div></header>
+      <div class="scroller" id="msgs-sc" style="padding-bottom:calc(var(--sab) + 96px)"><div class="msgs" id="msgs">${msgsHTML(c)}</div></div>
+      <div id="composer"></div>`;
+  }
+  function msgsHTML(c) {
+    if (!c.messages.length) {
+      const m = S.activeModel();
+      return `<div class="welcome"><h1 class="t-title1" style="margin:0">Ask ${esc(macName())}</h1>
+      <p class="t-call sec" style="margin:0">Answers are written by ${m ? esc(m.name) : 'a model'} running on your Mac. They can sound sure and still be wrong, so check anything important.</p>
+      <div class="suggest">${SUGGEST.map(([t, ic]) => `<button data-act="suggest" data-t="${esc(t)}">${I(ic, 20)}<span>${esc(t)}</span></button>`).join('')}</div></div>`;
+    }
+    return c.messages.map((m, i) => msgHTML(m, i === c.messages.length - 1)).join('');
+  }
+  function msgHTML(m, last) {
+    if (m.role === 'user') {
+      const imgs = (m.images || []).map((u) => `<img src="${u}" alt="Attached photo">`).join('');
+      return `<div class="bubble" data-id="${m.id}">${imgs}${esc(m.parts.map((p) => p.text).join('\n'))}</div>`;
+    }
+    let body = '';
+    m.parts.forEach((p, i) => {
+      const k = `${m.id}:${i}`;
+      if (p.type === 'thinking') {
+        const open = ui.open[k] !== undefined ? ui.open[k] : !p.done;
+        body += `<button class="think" data-act="think" data-k="${k}" aria-expanded="${open}">${I('chev-right', 16, 'c')}${p.done ? `Thought for ${Math.max(1, Math.round(F.tokens(p.text) / 60))} s` : 'Thinking…'}</button>${open ? `<div class="think-body">${esc(p.text)}</div>` : ''}`;
+      } else if (p.type === 'tool') {
+        body += `<div class="tool">${I('wrench', 20)}<b>${esc(p.name)}</b><code>${esc(JSON.stringify(p.args))}</code>${p.status === 'running' ? '<span class="spinner" role="status" aria-label="Running"></span>' : p.status === 'done' ? `<span class="green" aria-label="Done">${I('check', 18)}</span>` : '<span class="sec">Stopped</span>'}</div>`;
+      } else body += `<div class="prose">${S.md(p.text)}</div>`;
+    });
+    const r = S.requests.find((x) => x.msg === m);
+    if (m.status === 'prefill') body += `<p class="live"><span class="spinner"></span>Reading ${r ? F.num(r.promptTokens) : ''} tokens${r && r.cached ? ` · ${F.num(r.cached)} cached` : ''}…</p>`;
+    else if (m.status === 'streaming' && m.parts.length && m.parts[m.parts.length - 1].type === 'tool' && m.parts[m.parts.length - 1].status === 'running') body += `<p class="live"><span class="spinner"></span>Waiting for ${esc(m.parts[m.parts.length - 1].name)} on ${esc(macName())}…</p>`;
+    const live = m.status === 'streaming' || m.status === 'prefill';
+    let foot = '';
+    if (live) foot = `<p class="src num" data-live-src>Writing on ${esc(macName())} · ${F.tps(S.metrics.now.tps)} tok/s</p>`;
+    else {
+      const st = m.stats;
+      const status = m.status === 'stopped' ? 'Stopped. Regenerate to try again.' : m.status === 'error' ? `${esc(macName())} stopped while answering${m.error ? ` (${esc(m.error)})` : ''}. Load a model and regenerate.` : '';
+      foot = `<p class="src num">${status || `Generated on ${esc(macName())}${st ? ` · ${esc(st.model)} · ${F.tps(st.tps)} tok/s` : ''}`}</p>
+      <div class="acts"><button data-act="copy-msg" data-id="${m.id}" aria-label="Copy Reply">${I('copy', 20)}</button>${last ? `<button data-act="regen" aria-label="Regenerate Reply">${I('refresh', 20)}</button>` : ''}<button data-act="fb" data-v="up" data-id="${m.id}" aria-pressed="${ui.fb[m.id] === 'up'}" aria-label="Good Reply">${I('thumbup', 20)}</button><button data-act="fb" data-v="down" data-id="${m.id}" aria-pressed="${ui.fb[m.id] === 'down'}" aria-label="Poor Reply">${I('thumbdown', 20)}</button></div>`;
+    }
+    return `<article class="asst" data-id="${m.id}">${body}${foot}</article>`;
+  }
+  function paintComposer() {
+    const el = $('#composer'); if (!el) return; const c = curChat(); if (!c) return;
+    const busy = S.busy(c.id), ready = online() && S.isReady();
+    const ta = $('#cin'); const draft = ta ? ta.value : (ui.drafts[c.id] || ''); const hadFocus = ta && document.activeElement === ta;
+    let top = '';
+    if (!online()) top = `<div class="notice glass"><p class="t-sub"><b>${esc(macName())} isn’t reachable.</b> You can read chats, but sending needs the Mac awake.</p></div>`;
+    else if (!ready) {
+      const st = S.state, m = S.model(S.lastModel);
+      top = `<div class="notice glass"><p class="t-sub"><b>${st.phase === 'starting' ? esc(st.label) : st.phase === 'failed' ? esc(st.error ? st.error.message : 'Start failed') : `${esc(m.name)} isn’t loaded on ${esc(macName())}.`}</b></p>${st.phase === 'starting' ? `<div class="meter"><i style="width:${Math.round(st.progress * 100)}%"></i></div>` : st.phase === 'failed' && st.remedy ? `<button class="b prom" data-act="remedy">${esc(st.remedy.title)}</button>` : `<button class="b prom" data-act="load-last">Load ${esc(m.name)} on Mac</button>`}</div>`;
+    }
+    const chips = ui.images.length ? `<div class="chips">${ui.images.map((im, i) => `<div class="chip" style="background-image:url('${im.url}')" role="img" aria-label="Attached photo ${i + 1}"><button data-act="rm-img" data-i="${i}" aria-label="Remove photo ${i + 1}">${I('xmark', 14)}</button></div>`).join('')}</div>` : '';
+    el.innerHTML = `${top}${chips}<div class="cbar glass"><button class="b icon" data-act="attach" aria-label="Attach Photo">${I('photo', 24)}</button><textarea id="cin" rows="1" placeholder="${ready ? 'Message' : 'Load a model to chat'}" aria-label="Message" ${ready ? '' : 'disabled'}></textarea>
+      <button class="b icon" data-act="compose-menu" aria-label="Reasoning and Options" aria-haspopup="menu" aria-pressed="${ui.think}">${I('bulb', 24)}</button>
+      <button class="b icon send" data-act="${busy ? 'stop' : 'send'}" aria-label="${busy ? 'Stop Generating' : 'Send'}" ${ready ? '' : 'disabled'}>${busy ? I('stop', 22) : I('arrow-up', 24)}</button></div>`;
+    const t = $('#cin'); if (t) { t.value = draft; autosize(t); if (hadFocus) { t.focus(); try { t.setSelectionRange(draft.length, draft.length); } catch (e) { /* ignore */ } } }
+  }
+  function paintNav() {
+    const c = curChat(); const t = $('.nav-t'); if (!c || !t || !$('#msgs-sc')) return; const m = S.activeModel();
+    const span = $('span', t), sm = $('small', t); if (span) span.textContent = c.title; if (sm) sm.textContent = online() && S.isReady() && m ? m.name : 'No model loaded';
+  }
+  const autosize = (t) => { t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; };
+
+  /* ---------- models ---------- */
+  function modelsHTML() {
+    const inst = S.models.filter((m) => m.installed), avail = S.models.filter((m) => !m.installed);
+    const row = (m) => {
+      const dl = S.downloads[m.id], act = S.state.modelId === m.id && S.state.phase !== 'stopped', f = fit(m);
+      const sub = dl ? `<span class="prog"><span class="meter"><i style="width:${Math.round(dl.done / dl.total * 100)}%"></i></span><span class="t-foot num sec">${Math.round(dl.done / dl.total * 100)}%</span></span>` : `<span class="t-foot sec">${esc(m.params)} · ${m.sizeGB} GB</span><span class="t-foot fitl ${f.ok ? 'sec' : 'orange'}">${I(f.ok ? 'check' : 'alert', 14)} ${esc(f.text)}</span>`;
+      const main = `<button class="sw-main" data-act="open-model" data-id="${m.id}" aria-label="${esc(m.name)}, ${dl ? 'downloading' : act ? 'loaded' : m.installed ? 'on Mac' : 'not downloaded'}"><span class="ico ${act ? 'green-bg' : ''}">${I('cube', 22)}</span><span class="sw-body"><span class="l1"><span class="t-head truncate">${esc(m.name)}</span>${act ? `<span class="t-foot green" style="flex:none">${S.state.phase === 'ready' ? 'Loaded' : 'Loading…'}</span>` : ''}</span>${sub}</span>${dl ? `<span class="b icon plain" role="button" data-act="cancel-dl" data-id="${m.id}" aria-label="Cancel download of ${esc(m.name)}" tabindex="0">${I('xmark', 20)}</span>` : I('chev-right', 18, 'chev')}</button>`;
+      const right = dl ? { cls: 'gray', act: 'cancel-dl', label: 'Cancel', icon: 'xmark' } : m.installed ? { cls: 'red', act: 'remove-model', label: 'Remove', icon: 'trash' } : null;
+      const left = !m.installed && !dl ? { cls: 'blue', act: 'download', label: 'Download', icon: 'download' } : null;
+      return swRow({ id: m.id, aria: m.name, main, left, right });
+    };
+    return `<header class="nav" id="nav"><div class="nav-l"></div><div class="nav-t t-head">Models</div><div class="nav-r"></div></header>
+    <div class="scroller" id="sc"><h1 class="large">Models</h1>
+      <h2 class="hd" style="margin-top:6px">On ${esc(macName())}</h2><div class="group" id="m-inst">${inst.length ? inst.map(row).join('') : '<div class="pad sec">No models yet. Download one below.</div>'}</div>
+      <h2 class="hd">Available to Download</h2><div class="group" id="m-av">${avail.map(row).join('')}</div>
+      <p class="foot">Models are stored on the Mac, not on this iPhone. “Fits” compares the model and its context with the memory Splash may use (${budget()} GB).</p></div>`;
+  }
+
+  /* ---------- Mac tab ---------- */
+  function liveHTML() {
+    const s = S.state, m = S.activeModel(), M = S.metrics.now; const ready = s.phase === 'ready';
+    if (!online()) return `<div class="group hero"><div class="top"><span class="mac-ico">${I('display', 28)}</span><div style="min-width:0"><div class="t-title2 truncate">${esc(macName())}</div><div class="t-sub sec">${esc(mac().chip)}</div></div></div>
+      <button class="pill" data-act="conn-sheet" aria-label="Connection details"><span class="status-dot ${ui.conn.status === 'asleep' ? 'failed' : 'starting'}"></span>${ui.conn.status === 'asleep' ? 'Asleep' : 'Reconnecting…'}</button>
+      ${ui.conn.status === 'asleep' ? `<button class="b prom block" data-act="wake">Wake ${esc(macName())}</button>` : ''}</div>`;
+    const dot = s.phase === 'ready' ? 'ready' : s.phase === 'starting' || s.phase === 'stopping' ? 'starting' : s.phase === 'failed' ? 'failed' : '';
+    let action = '';
+    const last = S.model(S.lastModel);
+    if (s.phase === 'stopped') action = `<button class="b prom block" data-act="load-last">Load ${esc(last.name)}</button>`;
+    else if (s.phase === 'starting') action = `<div class="steps">${s.steps.map((t, i) => `<div class="${i < s.stepIndex ? 'ok' : i === s.stepIndex ? 'on' : ''}">${i < s.stepIndex ? I('check', 16) : i === s.stepIndex ? '<span class="spinner"></span>' : '<span style="width:16px"></span>'}${t}</div>`).join('')}</div><div class="meter" role="progressbar" aria-valuenow="${Math.round(s.progress * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(s.label)}"><i style="width:${Math.round(s.progress * 100)}%"></i></div><p class="t-sub sec num" style="margin:0">${esc(s.label)}</p><button class="b block" data-act="cancel-load">Cancel</button>`;
+    else if (s.phase === 'failed') action = `<div class="notice" style="padding:0" role="alert"><p class="t-head red">${esc(s.label)}</p><p class="t-sub sec">${esc(s.error ? s.error.message : '')}</p></div>${s.remedy ? `<button class="b prom block" data-act="remedy">${esc(s.remedy.title)}</button>` : ''}<button class="b block" data-act="cancel-load">Dismiss</button>`;
+    else if (s.phase === 'stopping') action = `<p class="live"><span class="spinner"></span>Stopping and saving the cache…</p>`;
+    else action = `<button class="b block dest" data-act="stop-server">Stop Server</button>`;
+    const gauges = ready ? `<div class="kv"><div><div class="t-foot sec">Speed</div><div class="v num"><span data-m="tps">${F.tps(M.tps)}</span> <span class="t-cap sec">tok/s</span></div></div><div><div class="t-foot sec">Memory</div><div class="v num"><span data-m="mem">${M.memGB.toFixed(1)}</span> <span class="t-cap sec">of ${budget()} GB</span></div><div class="meter ${M.memGB / budget() > .9 ? 'warn' : ''}"><i data-g="mem" style="width:${Math.min(100, M.memGB / budget() * 100)}%"></i></div></div>
+      <div style="grid-column:1/-1"><div class="t-foot sec">Context in use</div><div class="v num"><span data-m="ctx">${kfmt(ctxUsed())}</span> <span class="t-cap sec">of ${F.ctx(s.ctx)} tokens</span></div><div class="meter"><i data-g="ctx" style="width:${Math.max(1, Math.min(100, ctxUsed() / Math.max(1, s.ctx) * 100))}%"></i></div></div></div>` : '';
+    return `<div class="group hero"><div class="top"><span class="mac-ico">${I('display', 28)}</span><div style="min-width:0;flex:1"><div class="t-title2 truncate">${esc(macName())}</div><div class="t-sub sec truncate">${esc(mac().chip)}</div></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pill" data-act="conn-sheet" aria-label="Connection details: connected"><span class="status-dot ready"></span>Connected</button><span class="pill" style="font-weight:500"><span class="status-dot ${dot}"></span>${esc(S.statusText())}</span></div>
+      ${ready ? `<div class="t-sub sec num">Up <span data-m="uptime">${F.dur(M.uptime)}</span> · ${esc(m.name)}</div>` : ''}${gauges}${action}</div>`;
+  }
+  function reqsHTML() {
+    if (!online() || !S.isReady()) return '';
+    const list = S.requests.filter((r) => r.source !== 'chat').slice(0, 5);
+    return `<h2 class="hd">Other Apps Using This Mac</h2><div class="group">${list.length ? list.map((r) => `<div class="reqrow"><span class="sw-body"><span class="t-head truncate">${esc(r.source)}</span><span class="t-foot sec num truncate">${esc(r.route)} · ${ACTIVE.includes(r.status) ? (r.status === 'decode' ? `${F.num(r.outTokens)} tokens` : r.status === 'prefill' ? `Reading ${F.num(r.promptTokens)} tokens` : 'Waiting') : r.status === 'done' ? `${F.tps(r.tps)} tok/s` : r.status === 'stopped' ? 'Stopped' : 'Failed'}</span></span>${ACTIVE.includes(r.status) ? `<button class="b" style="min-height:44px" data-act="cancel-req" data-id="${r.id}" aria-label="Stop request from ${esc(r.source)}">Stop</button>` : ''}</div>`).join('') : '<div class="pad sec t-call">No other apps are using this Mac right now. Tools like opencode and Claude Code show up here when they call it.</div>'}</div>`;
+  }
+  function macHTML() {
+    const base = `http://${mac().host}:${S.settings.port}/v1`;
+    return `<header class="nav" id="nav"><div class="nav-l"></div><div class="nav-t t-head">Mac</div><div class="nav-r"></div></header>
+    <div class="scroller" id="sc"><h1 class="large">Mac</h1><div id="mac-live">${liveHTML()}</div><div id="mac-reqs">${reqsHTML()}</div>
+      <h2 class="hd">Connect Other Apps</h2><div class="group"><div class="kvrow"><span class="lbl">Base URL<small class="mono num" style="word-break:break-all">${esc(base)}</small></span><button class="b" style="min-height:44px" data-act="copy-url" data-u="${esc(base)}" aria-label="Copy base URL">Copy</button></div></div>
+      <p class="foot">Point any OpenAI- or Anthropic-compatible tool at this address while on the same network.</p>
+      <h2 class="hd">Server</h2><div class="group"><button class="kvrow" data-act="open-settings"><span class="lbl">Server Options<small>Memory, precision, cache, concurrency</small></span><span class="val">${S.nonDefault().length ? `${S.nonDefault().length} changed` : 'Defaults'} ${I('chev-right', 18, 'chev')}</span></button></div>
+      <div class="group" style="margin-top:12px"><button class="kvrow" data-act="conn-sheet"><span class="lbl">Connection<small>${esc(mac().host)}</small></span><span class="val">${I('chev-right', 18, 'chev')}</span></button></div></div>`;
+  }
+  const snap = () => JSON.stringify(S.settings);
+  function settingsHTML() {
+    const skip = ['port', 'lan', 'apiKey']; const groups = {};
+    S.settingDefs.filter((d) => !skip.includes(d.key)).forEach((d) => (groups[d.group] = groups[d.group] || []).push(d));
+    const needs = S.isReady() && ui.applied && ui.applied !== snap();
+    return `<header class="nav inline" id="nav"><div class="nav-l"><button class="b icon glassbtn" data-act="back" aria-label="Mac">${I('chev-left', 22)}</button></div><div class="nav-t t-head">Server Options</div><div class="nav-r"></div></header>
+    <div class="scroller" id="sc" style="padding-bottom:calc(var(--sab) + 40px)">
+      ${needs ? `<div class="group pad" role="status" style="margin-bottom:6px"><p class="t-head orange" style="margin:0 0 4px">Restart Needed</p><p class="t-sub sec" style="margin:0 0 10px">Changes apply the next time the model loads. Chats in progress will stop.</p><button class="b block" data-act="reload-model">Reload ${esc(S.activeModel().name)}</button></div>` : ''}
+      ${Object.entries(groups).map(([g, defs]) => `<h2 class="hd">${esc(g)}</h2><div class="group">${defs.map((d) => `<div class="kvrow"><span class="lbl"><label for="o-${d.key}">${esc(d.label)}</label><small>${esc(d.help)}</small></span><span class="val">${d.type === 'toggle' ? `<button id="o-${d.key}" class="switch" role="switch" aria-checked="${!!S.settings[d.key]}" data-act="opt-toggle" data-k="${d.key}" aria-label="${esc(d.label)}"></button>` : `<select class="sel" id="o-${d.key}" data-act="opt-select" data-k="${d.key}">${d.options.map((o) => `<option ${S.settings[d.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`}</span></div>`).join('')}</div>`).join('')}
+      <p class="foot">Port, network access and the API key can only be changed on the Mac, because changing them here would cut this connection.</p>
+      <h2 class="hd">Command on the Mac</h2><div class="group pad"><pre class="cli" id="cli">${esc(S.cli())}</pre><div style="margin-top:10px"><button class="b" data-act="copy-cli">Copy Command</button> ${S.nonDefault().length ? '<button class="b" data-act="reset-opts">Reset to Defaults</button>' : ''}</div></div></div>`;
+  }
+
+  /* ---------- sheets ---------- */
+  function sheetHTML() {
+    const sh = ui.sheet; let title = '', body = '', small = false;
+    if (sh.type === 'model') { const m = S.model(sh.id); title = m.name; body = modelSheetBody(m); }
+    else if (sh.type === 'perm') {
+      small = true; title = 'Local Network';
+      body = `<div style="display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center;padding:6px 6px 0"><span class="link" style="font-size:44px">${I('wifi', 44)}</span><h2 class="t-title2" style="margin:0">Allow Splash to Find Macs on Your Network?</h2>
+      <p class="t-call sec" style="margin:0">Splash uses the local network to find and talk to Macs running Splash on your Wi‑Fi. It doesn’t connect to the internet, and it only shows Macs that are running Splash.</p></div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:20px"><button class="b prom block" data-act="perm-allow">Allow</button><button class="b block" data-act="perm-deny">Not Now</button></div>`;
+    } else if (sh.type === 'key') {
+      small = true; title = 'API Key';
+      body = `<form data-form="key"><p class="t-call sec" style="margin:0 4px 12px"><b style="color:var(--label)">${esc(sh.mac.name)}</b> asks for an API key. Find it where you started Splash, in the <span class="mono">--api-key</span> option.</p>
+      <label class="t-sub sec" for="keyf" style="display:block;margin:0 4px 6px">API Key</label><input class="field-lg" id="keyf" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key" aria-describedby="keyerr">
+      <div id="keyerr" class="err" role="alert">${esc(ui.keyErr)}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:16px"><button class="b prom block" type="submit">Connect</button></div></form>`;
+    } else if (sh.type === 'rename') {
+      small = true; title = 'Rename Chat'; const c = S.chat(sh.id);
+      body = `<form data-form="rename"><label class="t-sub sec" for="rn" style="display:block;margin:0 4px 6px">Title</label><input class="field-lg" id="rn" value="${esc(c ? c.title : '')}" autocomplete="off" maxlength="60"><div style="display:flex;flex-direction:column;gap:10px;margin-top:16px"><button class="b prom block" type="submit">Save</button></div></form>`;
+    } else if (sh.type === 'conn') {
+      small = true; title = 'Connection';
+      body = `<div class="group"><div class="kvrow"><span class="lbl">Mac<small>${esc(mac().chip)}</small></span><span class="val">${esc(mac().name)}</span></div><div class="kvrow"><span class="lbl">Address</span><span class="val mono t-foot">${esc(mac().host)}:${esc(S.settings.port)}</span></div><div class="kvrow"><span class="lbl">Status</span><span class="val"><span class="status-dot ${online() ? 'ready' : 'starting'}"></span>${online() ? 'Connected' : ui.conn.status === 'asleep' ? 'Asleep' : 'Reconnecting…'}</span></div></div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:18px">${ui.conn.status === 'asleep' ? '<button class="b prom block" data-act="wake">Wake Mac</button>' : ''}<button class="b block dest" data-act="forget">Forget This Mac</button></div>
+      <p class="foot">Forgetting removes the saved connection from this iPhone. Chats stay on the Mac.</p>`;
+    }
+    return `<div class="scrim" data-act="close-sheet" aria-hidden="true"></div><div class="sheet ${small ? 'small' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-detent="${sh.detent || 'large'}">
+      <div class="zone" id="zone"><div class="grab" aria-hidden="true"></div><div class="head"><span class="t-head truncate">${esc(title)}</span><button class="b icon" data-act="close-sheet" aria-label="Close" id="sheet-x">${I('xmark', 20)}</button></div></div><div class="body">${body}</div></div>`;
+  }
+  function modelSheetBody(m) {
+    const s = S.state, f = fit(m), isActive = s.modelId === m.id, dl = S.downloads[m.id];
+    const loading = isActive && s.phase === 'starting', failed = isActive && s.phase === 'failed', loaded = isActive && s.phase === 'ready';
+    const spec = [['Parameters', m.params], ['Quantization', m.quant], ['Download', `${m.sizeGB} GB`], ['Context', `${F.ctx(m.ctx)} tokens`], ['Vision', m.vision ? 'Yes' : 'No'], ['Reasoning', m.thinking ? 'Thinks first' : 'Answers directly']];
+    let state = '';
+    if (loading) state = `<div class="group pad" style="margin-top:14px"><div class="steps">${s.steps.map((t, i) => `<div class="${i < s.stepIndex ? 'ok' : i === s.stepIndex ? 'on' : ''}">${i < s.stepIndex ? I('check', 16) : i === s.stepIndex ? '<span class="spinner"></span>' : '<span style="width:16px"></span>'}${t}</div>`).join('')}</div><div class="meter" role="progressbar" aria-valuenow="${Math.round(s.progress * 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(s.label)}"><i style="width:${Math.round(s.progress * 100)}%"></i></div><p class="t-sub sec num" style="margin:8px 0 0">${esc(s.label)} on ${esc(macName())}</p></div>`;
+    if (failed) state = `<div class="group pad" style="margin-top:14px" role="alert"><p class="t-head red" style="margin:0 0 4px">${esc(s.label)}</p><p class="t-sub sec" style="margin:0">${esc(s.error ? s.error.message : '')}</p></div>`;
+    if (dl) state = `<div class="group pad" style="margin-top:14px"><div class="prog"><span class="meter"><i style="width:${Math.round(dl.done / dl.total * 100)}%"></i></span><span class="num t-sub sec">${Math.round(dl.done / dl.total * 100)}%</span></div><p class="t-sub sec" style="margin:8px 0 0">Downloading to ${esc(macName())} · ${F.gb(dl.done / 1e9)} of ${F.gb(dl.total / 1e9)}</p></div>`;
+    let cta;
+    if (loading) cta = `<button class="b block" data-act="cancel-load">Cancel Loading</button>`;
+    else if (failed) cta = `${s.remedy ? `<button class="b prom block" data-act="remedy">${esc(s.remedy.title)}</button>` : ''}`;
+    else if (dl) cta = `<button class="b block" data-act="cancel-dl" data-id="${m.id}">Cancel Download</button>`;
+    else if (loaded) cta = `<button class="b block" disabled aria-disabled="true">Loaded on ${esc(macName())}</button>`;
+    else cta = `<button class="b prom block" data-act="load-model" data-id="${m.id}" ${online() ? '' : 'disabled'}>${m.installed ? 'Load on Mac' : `Download and Load · ${m.sizeGB} GB`}</button>`;
+    return `<p class="t-call sec" style="margin:0 2px 14px">${esc(m.blurb)}</p>
+      <div class="group pad"><div class="t-foot sec">Memory</div><div class="t-head num" style="margin:2px 0">${esc(f.text)}</div><div class="meter ${f.ok ? '' : 'warn'}"><i style="width:${Math.min(100, f.needGB / f.budget * 100)}%"></i></div>${f.ok ? '' : '<p class="t-sub sec" style="margin:8px 0 0">It may start with a smaller context, or fail. Lower the context in Server Options to try.</p>'}</div>
+      ${state}<div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">${cta}</div>
+      <h2 class="hd" style="margin-top:20px">Details</h2><div class="spec">${spec.map(([k, v]) => `<div><small>${k}</small><b class="t-sub">${esc(v)}</b></div>`).join('')}</div>
+      ${m.installed && !loading && !loaded ? `<div style="margin-top:18px"><button class="b block dest" data-act="remove-model" data-id="${m.id}">Remove from Mac</button></div>` : ''}`;
+  }
+  function setDetent(sh, d, instant) {
+    if (sh.classList.contains('small')) { sh.style.transform = 'translateY(0)'; return; }
+    const H = sh.offsetHeight, scr = $('#screen').offsetHeight; const medium = Math.max(0, H - scr * 0.58);
+    if (instant) { sh.classList.add('drag'); sh.style.transform = `translateY(${H}px)`; sh.getBoundingClientRect(); sh.classList.remove('drag'); }
+    sh.style.transform = `translateY(${d === 'medium' ? medium : 0}px)`; sh.dataset.detent = d; sh._medium = medium; ui.sheet.detent = d;
+  }
+  function menuHTML() {
+    const mn = ui.menu;
+    if (mn.type === 'chat') return `<div class="scrim clear" data-act="close-menu"></div><div class="menu glass" role="menu" style="top:calc(var(--sat) + 48px);right:12px"><button role="menuitem" data-act="rename" data-id="${ui.chatId}">Rename${I('pencil', 18)}</button><button role="menuitem" data-act="copy-chat">Copy Transcript${I('copy', 18)}</button><hr><button class="d" role="menuitem" data-act="del-chat" data-id="${ui.chatId}">Delete${I('trash', 18)}</button></div>`;
+    return `<div class="scrim clear" data-act="close-menu"></div><div class="menu glass" role="menu" style="bottom:calc(var(--sab) + 76px);right:12px"><button role="menuitemcheckbox" aria-checked="${ui.think}" data-act="toggle-think">Reasoning${ui.think ? I('check', 18) : '<span style="width:18px"></span>'}</button><button role="menuitem" data-act="attach">Attach Photo${I('photo', 18)}</button><button role="menuitem" data-act="to-models">Switch Model…${I('cube', 18)}</button></div>`;
+  }
+  function actionsHTML() {
+    const a = ui.actions;
+    return `<div class="scrim" data-act="close-actions"></div><div class="actionsheet" role="dialog" aria-modal="true" aria-label="${esc(a.title)}"><div class="grp glass"><div class="ttl"><b>${esc(a.title)}</b>${esc(a.msg || '')}</div>${a.items.map((it, i) => `<button class="${it.d ? 'd' : ''}" data-act="action" data-i="${i}">${esc(it.label)}</button>`).join('')}</div><div class="grp glass"><button class="cancel" data-act="close-actions">Cancel</button></div></div>`;
+  }
+  const confirmSheet = (title, msg, label, fn) => { ui.actions = { title, msg, items: [{ label, d: true, fn }] }; renderLayer(); };
+
+  /* ---------- Home / Lock / Island ---------- */
+  function renderHome() {
+    const g = chatGen();
+    $('#homescr').innerHTML = `<div class="grid4"><button class="app splash" data-act="open-app" aria-label="Open Splash"><i>${I('drop', 32)}</i>Splash</button>${Array.from({ length: 7 }, () => '<span class="app ghost" aria-hidden="true"><i></i></span>').join('')}</div>
+    <p class="hint">${g ? 'The Dynamic Island shows the Mac generating. Tap it to expand.' : 'Open Splash to start a chat. While the Mac is generating, the Dynamic Island follows along.'}</p>`;
+  }
+  const hhmm = () => { const d = new Date(); return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  function ringSVG(p) {
+    const r = 24, c = 2 * Math.PI * r, v = Math.max(0.04, Math.min(1, p));
+    return `<svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="${r}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="5"/><circle cx="29" cy="29" r="${r}" fill="none" stroke="#7DB8FF" stroke-width="5" stroke-linecap="round" stroke-dasharray="${c * v} ${c}"/></svg>`;
+  }
+  function laHTML() {
+    const g = chatGen(); const m = S.activeModel();
+    if (ui.la && ui.la.state === 'done' && !g) return `<div class="la glass"><div class="la-top"><span style="display:flex;gap:6px;align-items:center">${I('drop', 16)} Splash · ${esc(macName())}</span><span>Finished</span></div><div class="la-mid"><div><div class="t-title2">${esc(ui.la.title)}</div><small>${F.num(ui.la.tokens)} tokens · ${F.tps(ui.la.tps)} tok/s</small></div></div><div class="la-btns"><button class="b prom" data-act="open-app">Open Chat</button></div></div>`;
+    if (!g || !m) return `<div class="la glass"><div class="la-top"><span style="display:flex;gap:6px;align-items:center">${I('drop', 16)} Splash · ${esc(macName())}</span><span>Idle</span></div><div class="t-call sec">${online() ? 'Nothing is generating. Start an answer in Splash and the Live Activity appears here.' : 'The Mac is not reachable.'}</div><div class="la-btns"><button class="b prom" data-act="open-app">Open Splash</button></div></div>`;
+    const used = g.promptTokens + g.outTokens, cap = S.state.ctx || 1;
+    return `<div class="la glass" role="group" aria-label="Splash live activity"><div class="la-top"><span style="display:flex;gap:6px;align-items:center"><span class="livedot"></span> ${esc(macName())} · ${esc(m.name)}</span><span data-la="status">${g.status === 'prefill' ? 'Reading prompt' : 'Writing'}</span></div>
+      <div class="la-mid"><div><div class="num" data-la="tps">${F.tps(S.metrics.now.tps)}</div><small>tokens per second</small></div><div class="ring" title="Context in use"><span style="display:contents">${ringSVG(used / cap)}</span><b data-la="ctx">${kfmt(used)}</b></div></div>
+      <div class="t-foot sec num" data-la="ctxline">Context ${kfmt(used)} of ${F.ctx(cap)} tokens${g.cached ? ` · ${kfmt(g.cached)} cached` : ''}</div>
+      <div class="la-btns"><button class="b stop" data-act="la-stop" data-id="${g.chatId}">${I('stop', 18)} Stop</button><button class="b prom" data-act="open-app">Open</button></div></div>`;
+  }
+  function renderLock() {
+    $('#lockscr').innerHTML = `<div class="date">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="clock">${hhmm()}</div><div style="flex:1"></div>${laHTML()}<p class="hint" style="margin-top:14px">Tap Open, or the bar at the bottom, to return to Splash.</p>`;
+  }
+  function renderIsland() {
+    const el = $('#island'); const g = chatGen(); const show = g && ui.screen !== 'app';
+    if (!show) { el.className = 'island'; el.innerHTML = ''; el.setAttribute('aria-label', 'Dynamic Island'); return; }
+    el.className = 'island ' + (ui.isl === 'expanded' ? 'expanded' : 'compact');
+    el.setAttribute('aria-label', 'Splash live activity. Tap to ' + (ui.isl === 'expanded' ? 'collapse' : 'expand'));
+    const m = S.activeModel();
+    el.innerHTML = ui.isl === 'expanded'
+      ? `<div class="isl-c"><span style="display:flex;align-items:center;gap:8px">${I('drop', 18)} ${esc(m ? m.name : '')}</span><span data-isl="tps" class="num">${F.tps(S.metrics.now.tps)} tok/s</span></div><div class="isl-x"><div class="meter" style="background:rgba(255,255,255,.22)"><i style="width:${Math.max(3, Math.min(100, (g.promptTokens + g.outTokens) / Math.max(1, S.state.ctx) * 100))}%;background:#7DB8FF"></i></div><div style="display:flex;gap:10px"><span role="button" tabindex="0" data-act="open-app" class="b" style="flex:1;background:rgba(255,255,255,.2);color:#fff;min-height:44px">Open</span><span role="button" tabindex="0" data-act="la-stop" data-id="${g.chatId}" class="b" style="flex:1;background:rgba(255,255,255,.2);color:#fff;min-height:44px">Stop</span></div></div>`
+      : `<span style="display:flex;color:#7DB8FF">${I('drop', 18)}</span><span data-isl="tps" class="num" style="font:600 14px var(--font-rounded)">${F.tps(S.metrics.now.tps)}</span>`;
+  }
+
+  /* ------------------------------------------------------------ actions */
+  function openChat(id) { ui.tab = 'chats'; ui.chatId = id; ui.sub = null; ui.stick = true; ui.screen = 'app'; ui.keepScroll = false; render(); }
+  function newChat() { const c = S.newChat(); openChat(c.id); }
+  function deleteChat(id) {
+    const idx = S.chats.findIndex((c) => c.id === id); if (idx < 0) return; const chat = S.chats[idx];
+    if (ui.chatId === id) ui.chatId = null;
+    S.deleteChat(id); ui.sheet = ui.menu = ui.actions = null; render();
+    toast('Chat Deleted', () => { S.chats.splice(idx, 0, chat); S.emit('chats', S.chats); render(); });
+  }
+  function removeModel(id) {
+    const m = S.model(id);
+    if (!S.removeModel(id)) { toast(`Stop ${m.name} on the Mac before removing it`); return; }
+    ui.sheet = ui.actions = null; render(); S.emit('models', S.models);
+    toast(`${m.name} Removed`, () => { m.installed = true; S.emit('models', S.models); render(); });
+  }
+  function loadModel(id) { if (!online()) return toast('Wake your Mac first'); S.startServer(id).then(() => { ui.applied = snap(); }); render(); }
+  function setConnected(m) { ui.conn = { mac: m, status: 'connected' }; ui.connecting = null; ui.sheet = null; ui.keyErr = ''; ui.tab = 'chats'; ui.chatId = null; try { localStorage.setItem('splash-f-mac', m.id); } catch (e) { /* ignore */ } render(); }
+  function startConnect(m) {
+    ui.connecting = m.name; ui.sheet = null; render();
+    setTimeout(() => setConnected(m), 900 / S.proto.speed);
+  }
+  function wake() { ui.conn.status = 'reconnecting'; ui.sheet = null; render(); setTimeout(() => { ui.conn.status = 'connected'; render(); toast(`${macName()} is awake`); }, 1700 / S.proto.speed); }
+  function sleepMac() {
+    if (!mac()) return; S.chats.forEach((c) => S.stop(c.id));
+    ui.conn.status = 'asleep'; render();
+  }
+  function send(text) {
+    const c = curChat(); if (!c) return; const t = (text !== undefined ? text : ($('#cin') || {}).value || '').trim();
+    if (!t && !ui.images.length) return;
+    if (!online() || !S.isReady()) return toast(online() ? 'Load a model on your Mac first' : 'Your Mac isn’t reachable');
+    S.send(c.id, { text: t, images: ui.images.map((i) => i.url), reasoning: ui.think });
+    ui.images = []; ui.drafts[c.id] = ''; ui.stick = true;
+    const ta = $('#cin'); if (ta) { ta.value = ''; autosize(ta); }
+    renderMsgs(true); paintComposer();
+  }
+  let msgRaf = 0;
+  function renderMsgs(force) {
+    if (msgRaf && !force) return; if (!force) msgRaf = requestAnimationFrame(() => { msgRaf = 0; renderMsgs(true); });
+    if (!force) return;
+    const c = curChat(), el = $('#msgs'), sc = $('#msgs-sc'); if (!c || !el || !sc) return;
+    const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140;
+    el.innerHTML = msgsHTML(c);
+    if (ui.stick || near) sc.scrollTop = sc.scrollHeight;
+  }
+  function copyTranscript() {
+    const c = curChat(); if (!c) return;
+    S.copy(c.messages.map((m) => `${m.role === 'user' ? 'You' : 'Splash'}: ${m.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n')}`).join('\n\n'));
+  }
+
+  const A_ = {
+    tab(t) { ui.tab = t.dataset.tab; ui.sub = null; ui.chatId = null; ui.menu = null; try { history.replaceState(null, '', '#' + ui.tab); } catch (e) { /* ignore */ } ui.keepScroll = false; render(); },
+    'open-chat'(t) { openChat(t.dataset.id); }, 'new-chat'() { newChat(); },
+    back() { if (ui.sub) ui.sub = null; else ui.chatId = null; ui.menu = null; ui.keepScroll = false; render(); },
+    edit() { ui.edit = !ui.edit; render(); },
+    rename(t) { ui.menu = null; ui.sheet = { type: 'rename', id: t.dataset.id }; ui.pendingFocus = '#rn'; renderLayer(); const i = $('#rn'); if (i) { i.focus(); i.select(); } },
+    'del-chat'(t) { const c = S.chat(t.dataset.id); ui.menu = null; confirmSheet(`Delete “${c ? c.title.slice(0, 40) : 'Chat'}”?`, 'This removes the chat from the Mac too. You can undo right after.', 'Delete Chat', () => deleteChat(t.dataset.id)); },
+    'chat-menu'() { ui.menu = { type: 'chat' }; renderLayer(); const b = $('.menu button'); if (b) b.focus(); },
+    'compose-menu'() { ui.menu = { type: 'compose' }; renderLayer(); const b = $('.menu button'); if (b) b.focus(); },
+    'close-menu'() { ui.menu = null; renderLayer(); },
+    'toggle-think'() { ui.think = !ui.think; ui.menu = null; renderLayer(); paintComposer(); toast(ui.think ? 'Reasoning on. Replies may think first.' : 'Reasoning off. Replies start right away.'); },
+    'to-models'() { ui.menu = null; ui.tab = 'models'; ui.chatId = null; render(); },
+    'copy-chat'() { ui.menu = null; renderLayer(); copyTranscript(); },
+    suggest(t) { send(t.dataset.t); },
+    send() { send(); }, stop() { const c = curChat(); if (c) S.stop(c.id); },
+    attach() { ui.menu = null; renderLayer(); $('#file') ? $('#file').click() : null; },
+    'rm-img'(t) { ui.images.splice(+t.dataset.i, 1); paintComposer(); },
+    think(t) { const k = t.dataset.k; const cur = t.getAttribute('aria-expanded') === 'true'; ui.open[k] = !cur; renderMsgs(true); },
+    'copy-msg'(t) { const c = curChat(); const m = c && c.messages.find((x) => x.id === t.dataset.id); if (m) S.copy(m.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n')); },
+    regen() { const c = curChat(); if (c) { if (!online() || !S.isReady()) return toast('Load a model on your Mac first'); S.regenerate(c.id); ui.stick = true; renderMsgs(true); paintComposer(); } },
+    fb(t) { const id = t.dataset.id, v = t.dataset.v; ui.fb[id] = ui.fb[id] === v ? null : v; renderMsgs(true); if (ui.fb[id]) toast(v === 'up' ? 'Marked as helpful. Saved on this iPhone only.' : 'Marked as not helpful. Try Regenerate or rephrase.'); },
+    'open-model'(t) { ui.sheet = { type: 'model', id: t.dataset.id, detent: 'medium' }; renderLayer(); const x = $('#sheet-x'); if (x) x.focus(); },
+    'close-sheet'() { closeSheet(); },
+    'load-model'(t) { loadModel(t.dataset.id); }, 'load-last'() { loadModel(S.lastModel); },
+    download(t) { S.download(t.dataset.id); render(); }, 'cancel-dl'(t) { S.cancelDownload(t.dataset.id); setTimeout(render, 200); },
+    'remove-model'(t) { const m = S.model(t.dataset.id); confirmSheet(`Remove ${m.name} from ${macName()}?`, `This frees ${m.sizeGB} GB on the Mac. You can download it again later.`, 'Remove Model', () => removeModel(t.dataset.id)); },
+    remedy() { S.applyRemedy(); }, 'cancel-load'() { S.stopServer(); },
+    'stop-server'() { confirmSheet(`Stop Splash on ${macName()}?`, 'Chats and requests from other apps that are still answering will fail.', 'Stop Server', () => S.stopServer()); },
+    'cancel-req'(t) { S.cancelRequest(t.dataset.id); }, 'copy-url'(t) { S.copy(t.dataset.u); },
+    'open-settings'() { ui.sub = 'settings'; ui.applied = ui.applied || snap(); ui.keepScroll = false; render(); },
+    'opt-toggle'(t) { S.setSetting(t.dataset.k, !S.settings[t.dataset.k]); },
+    'copy-cli'() { S.copy(S.cli()); }, 'reset-opts'() { S.resetSettings(); },
+    'reload-model'() { const id = S.state.modelId; ui.applied = snap(); S.stopServer().then(() => S.startServer(id)); },
+    'conn-sheet'() { ui.sheet = { type: 'conn' }; renderLayer(); },
+    forget() { try { localStorage.removeItem('splash-f-mac'); } catch (e) { /* ignore */ } S.chats.forEach((c) => S.stop(c.id)); ui.conn = { mac: null, status: 'none' }; ui.step = 'intro'; ui.sheet = null; ui.chatId = null; render(); },
+    wake() { wake(); },
+    find() { if (!ui.permAsked || ui.permDenied) { ui.sheet = { type: 'perm' }; renderLayer(); const b = $('.sheet .b'); if (b) b.focus(); } else scan(); },
+    'perm-allow'() { ui.permAsked = true; ui.permDenied = false; ui.sheet = null; renderLayer(); scan(); },
+    'perm-deny'() { ui.permAsked = true; ui.permDenied = true; ui.sheet = null; render(); },
+    'back-intro'() { ui.step = 'intro'; render(); },
+    'pick-mac'(t) { const m = MACS.find((x) => x.id === t.dataset.id); if (!m) return; if (m.locked) { ui.keyErr = ''; ui.sheet = { type: 'key', mac: m }; renderLayer(); const k = $('#keyf'); if (k) k.focus(); } else startConnect(m); },
+    action(t) { const it = ui.actions.items[+t.dataset.i]; ui.actions = null; renderLayer(); it.fn(); },
+    'close-actions'() { ui.actions = null; renderLayer(); },
+    undo() { const u = ui.undo; $('#toast').innerHTML = ''; ui.undo = null; if (u) u(); },
+    'open-gen'() { const g = chatGen(); if (g) openChat(g.chatId); },
+    homebar() { if (ui.screen === 'app') { ui.screen = 'home'; ui.isl = 'compact'; } else if (ui.screen === 'lock') ui.screen = 'app'; else ui.screen = 'app'; render(); },
+    'open-app'() { const g = chatGen(); ui.screen = 'app'; if (g && mac()) { ui.tab = 'chats'; ui.chatId = g.chatId; } render(); },
+    'la-stop'(t) { S.stop(t.dataset.id); },
+  };
+  function scan() { ui.step = 'pick'; ui.scanning = true; render(); setTimeout(() => { ui.scanning = false; render(); }, 1100 / S.proto.speed); }
+  function closeSheet() { const sh = $('.sheet'); if (sh && !sh.classList.contains('small')) { sh.style.transform = `translateY(${sh.offsetHeight}px)`; } ui.sheet = null; setTimeout(renderLayer, sh ? 120 : 0); }
+
+  /* ------------------------------------------------------------ events */
+  const phone = $('#phone');
+  phone.addEventListener('click', (e) => {
+    if (Date.now() - swipedAt < 300) { e.preventDefault(); return; }
+    const t = e.target.closest('[data-act]'); if (!t) return;
+    if (t.matches('select')) return;
+    const fn = A_[t.dataset.act]; if (fn) { e.preventDefault(); e.stopPropagation(); fn(t, e); }
+  });
+  phone.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (ui.actions) A_['close-actions'](); else if (ui.menu) A_['close-menu'](); else if (ui.sheet) closeSheet(); else if (ui.isl === 'expanded') { ui.isl = 'compact'; renderIsland(); } return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); e.target.click(); return; }
+    if (e.target.id === 'cin' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  phone.addEventListener('change', (e) => { const t = e.target; if (t.matches('select[data-act=opt-select]')) S.setSetting(t.dataset.k, t.value); });
+  phone.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'q') { ui.search = t.value; const q = ui.search.trim().toLowerCase(); const list = q ? S.chats.filter((c) => c.title.toLowerCase().includes(q) || preview(c).toLowerCase().includes(q)) : S.chats; $('#list').innerHTML = list.length ? chatRows(list) : emptyChats(q); }
+    if (t.id === 'cin') { autosize(t); const c = curChat(); if (c) ui.drafts[c.id] = t.value; }
+  });
+  phone.addEventListener('submit', (e) => {
+    e.preventDefault(); const f = e.target.dataset.form;
+    if (f === 'key') { const v = $('#keyf').value.trim(); if (!v) { ui.keyErr = 'Enter the API key first.'; $('#keyerr').textContent = ui.keyErr; return; } if (v.toLowerCase() === 'wrong') { ui.keyErr = 'That key wasn’t accepted. Check the key you passed to --api-key on the Mac and try again.'; $('#keyerr').textContent = ui.keyErr; $('#keyf').select(); return; } startConnect(ui.sheet.mac); }
+    if (f === 'rename') { const v = $('#rn').value.trim(); if (v) { S.renameChat(ui.sheet.id, v); ui.sheet = null; render(); toast('Chat Renamed'); } }
+  });
+  $('#island').addEventListener('click', (e) => { if (e.target.closest('[data-act]')) return; if (!chatGen()) return; ui.isl = ui.isl === 'expanded' ? 'compact' : 'expanded'; renderIsland(); });
+
+  /* file input */
+  const file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.id = 'file'; file.hidden = true; file.setAttribute('aria-hidden', 'true'); document.body.appendChild(file);
+  file.addEventListener('change', () => { const f = file.files && file.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { ui.images.push({ url: rd.result }); paintComposer(); }; rd.readAsDataURL(f); file.value = ''; });
+
+  /* swipe rows (pointer events: works for touch, pen and mouse) */
+  const W = 88; let sw = null;
+  function applySwipe(row, off) {
+    row.dataset.off = off; const main = $('.sw-main', row); main.style.transform = `translateX(${off}px)`;
+    const l = $('.sw-bg.l', row), r = $('.sw-bg.r', row); if (l) l.style.width = Math.max(0, off) + 'px'; if (r) r.style.width = Math.max(0, -off) + 'px';
+  }
+  function closeRows(except) { $$('.swrow').forEach((r) => { if (r !== except && +r.dataset.off) { $('.sw-main', r).classList.remove('dragging'); applySwipe(r, 0); } }); }
+  phone.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.swrow'); if (!row || e.target.closest('.sw-bg') || e.target.closest('input,select,.switch')) return; closeRows(row);
+    sw = { row, x: e.clientX, y: e.clientY, base: +row.dataset.off || 0, drag: false, id: e.pointerId, main: $('.sw-main', row) };
+  });
+  phone.addEventListener('pointermove', (e) => {
+    if (!sw) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.drag) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) { sw.drag = true; sw.main.classList.add('dragging'); try { sw.main.setPointerCapture(sw.id); } catch (er) { /* ignore */ } } else if (Math.abs(dy) > 10) { sw = null; return; } else return; }
+    let off = sw.base + dx; const hasL = sw.row.dataset.l === '1', hasR = sw.row.dataset.r === '1';
+    off = Math.max(hasR ? -W * 3.4 : 0, Math.min(hasL ? W * 1.6 : 0, off)); applySwipe(sw.row, off);
+  });
+  const endSwipe = () => {
+    if (!sw) return; const s = sw; sw = null; if (!s.drag) return; swipedAt = Date.now(); s.main.classList.remove('dragging');
+    const off = +s.row.dataset.off;
+    if (off < -W * 2.2 && s.row.dataset.r === '1') { applySwipe(s.row, 0); const b = $('.sw-bg.r button', s.row); if (b) b.click(); setTimeout(() => (swipedAt = 0), 0); return; }
+    if (off < -W * 0.5) applySwipe(s.row, -W); else if (off > W * 0.5) applySwipe(s.row, W); else applySwipe(s.row, 0);
+  };
+  phone.addEventListener('pointerup', endSwipe); phone.addEventListener('pointercancel', endSwipe);
+  /* long-press = context menu alternative */
+  let lp = 0;
+  phone.addEventListener('contextmenu', (e) => { const row = e.target.closest('.swrow'); if (row && row.dataset.ract === 'del-chat') { e.preventDefault(); const c = S.chat(row.dataset.id); ui.actions = { title: c ? c.title.slice(0, 40) : 'Chat', msg: '', items: [{ label: 'Rename', fn: () => A_.rename({ dataset: { id: row.dataset.id } }) }, { label: 'Delete', d: true, fn: () => deleteChat(row.dataset.id) }] }; renderLayer(); } });
+  phone.addEventListener('pointerdown', (e) => { const row = e.target.closest('.swrow'); if (!row || e.pointerType === 'mouse' || row.dataset.ract !== 'del-chat') return; clearTimeout(lp); lp = setTimeout(() => { if (sw && sw.drag) return; row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); sw = null; }, 550); });
+  ['pointerup', 'pointermove', 'pointercancel'].forEach((ev) => phone.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3) clearTimeout(lp); }));
+
+  /* pull to refresh (Chats) */
+  let pull = null;
+  phone.addEventListener('pointerdown', (e) => { const sc = e.target.closest('#sc[data-pull]'); if (!sc || sc.scrollTop > 0 || e.target.closest('.swrow')) return; pull = { sc, y: e.clientY, d: 0 }; });
+  phone.addEventListener('pointermove', (e) => { if (!pull) return; const d = e.clientY - pull.y; if (d > 6 && pull.sc.scrollTop <= 0) { pull.d = Math.min(90, d * 0.5); $('#pull').style.height = pull.d + 'px'; } else if (d < 0) { pull = null; $('#pull').style.height = '0'; } });
+  const endPull = () => { if (!pull) return; const d = pull.d; pull = null; const el = $('#pull'); if (!el) return; if (d > 50) { el.style.height = '52px'; setTimeout(() => { el.style.height = '0'; toast(`Chats updated from ${macName()}`); }, 900 / S.proto.speed); } else el.style.height = '0'; };
+  phone.addEventListener('pointerup', endPull); phone.addEventListener('pointercancel', endPull);
+
+  /* sheet drag between detents / dismiss */
+  let sd = null;
+  phone.addEventListener('pointerdown', (e) => {
+    const z = e.target.closest('#zone'); if (!z || e.target.closest('button')) return; const sh = z.closest('.sheet'); if (!sh) return;
+    sd = { sh, y: e.clientY, d: sh.dataset.detent, base: sh.classList.contains('small') ? 0 : new DOMMatrix(getComputedStyle(sh).transform).m42, id: e.pointerId }; sh.classList.add('drag'); try { z.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
+  });
+  phone.addEventListener('pointermove', (e) => { if (!sd) return; const dy = e.clientY - sd.y; sd.last = dy; sd.sh.style.transform = `translateY(${Math.max(sd.sh.classList.contains('small') ? 0 : -20, sd.base + dy)}px)`; });
+  const endSheet = () => { if (!sd) return; const s = sd; sd = null; s.sh.classList.remove('drag'); const dy = s.last || 0; if (Math.abs(dy) < 4) { setDetent(s.sh, s.d, false); return; }
+    if (s.sh.classList.contains('small')) { if (dy > 80) closeSheet(); else setDetent(s.sh, 'large'); return; }
+    if (s.d === 'large') { if (dy > 220) closeSheet(); else setDetent(s.sh, dy > 60 ? 'medium' : 'large'); } else { if (dy > 90) closeSheet(); else setDetent(s.sh, dy < -50 ? 'large' : 'medium'); } };
+  phone.addEventListener('pointerup', endSheet); phone.addEventListener('pointercancel', endSheet);
+
+  /* ------------------------------------------------------------ live updates */
+  const raf = (fn) => { let q = 0; return () => { if (q) return; q = requestAnimationFrame(() => { q = 0; fn(); }); }; };
+  const partial = {
+    state: raf(() => {
+      if (ui.tab === 'mac' && !ui.sub && $('#mac-live')) { $('#mac-live').innerHTML = liveHTML(); $('#mac-reqs').innerHTML = reqsHTML(); }
+      if (ui.tab === 'models' && $('#m-inst')) { const sc = $('.scroller'); const t = sc.scrollTop; renderPage(); $('.scroller').scrollTop = t; }
+      if (ui.sheet && ui.sheet.type === 'model') { const b = $('.sheet .body'); if (b) b.innerHTML = modelSheetBody(S.model(ui.sheet.id)); }
+      if (S.state.phase === 'ready' && !ui.applied) ui.applied = snap();
+      if (S.state.phase === 'stopped') ui.applied = null;
+      paintComposer(); renderChrome(); paintNav();
+    }),
+    requests: raf(() => { if (ui.tab === 'mac' && !ui.sub && $('#mac-reqs')) $('#mac-reqs').innerHTML = reqsHTML(); renderChrome(); if (ui.screen === 'lock') renderLock(); if (ui.screen !== 'app') renderIsland(); checkDone(); }),
+  };
+  S.on('state', partial.state); S.on('requests', partial.requests);
+  S.on('chats', raf(() => { if (ui.tab === 'chats' && !curChat() && $('#list') && document.activeElement !== $('#q')) { $('#list').innerHTML = chatRows(S.chats.filter((c) => !ui.search || c.title.toLowerCase().includes(ui.search.toLowerCase()))) || ''; } else if (ui.tab === 'chats' && ui.chatId && !curChat()) { ui.chatId = null; render(); } }));
+  S.on('message', (d) => { if (ui.tab === 'chats' && ui.chatId === d.chatId && mac()) { paintNav(); renderMsgs(); const busy = S.busy(d.chatId); const b = $('.cbar .send'); if (b && (b.dataset.act === 'stop') !== busy) paintComposer(); } });
+  S.on('models', raf(() => { if (ui.tab === 'models' && $('#m-inst')) { const t = $('.scroller').scrollTop; renderPage(); $('.scroller').scrollTop = t; } if (ui.sheet && ui.sheet.type === 'model') { const b = $('.sheet .body'); if (b) b.innerHTML = modelSheetBody(S.model(ui.sheet.id)); } }));
+  S.on('download', raf(() => {
+    if (ui.tab === 'models' && $('#m-inst')) { $$('.swrow').forEach((row) => { const id = row.dataset.id; const d = S.downloads[id]; if (d) { const i = $('.meter i', row), n = $('.prog .num', row); const p = Math.round(d.done / d.total * 100); if (i) i.style.width = p + '%'; if (n) n.textContent = p + '%'; } }); }
+    if (ui.sheet && ui.sheet.type === 'model') { const b = $('.sheet .body'); const id = ui.sheet.id; const d = S.downloads[id]; if (b && d) { const i = $('.sheet .meter i'); if (i) i.style.width = Math.round(d.done / d.total * 100) + '%'; } }
+  }));
+  S.on('settings', raf(() => { if (ui.sub === 'settings') { const sc = $('.scroller'); const t = sc ? sc.scrollTop : 0; renderPage(); const s2 = $('.scroller'); if (s2) s2.scrollTop = t; } }));
+  S.on('metrics', () => {
+    const M = S.metrics.now; const set = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
+    set('[data-m=tps]', F.tps(M.tps)); set('[data-m=mem]', M.memGB.toFixed(1)); set('[data-m=ctx]', kfmt(ctxUsed())); set('[data-m=uptime]', F.dur(M.uptime));
+    const gm = $('[data-g=mem]'); if (gm) gm.style.width = Math.min(100, M.memGB / budget() * 100) + '%';
+    const gc = $('[data-g=ctx]'); if (gc) gc.style.width = Math.max(1, Math.min(100, ctxUsed() / Math.max(1, S.state.ctx) * 100)) + '%';
+    set('#gen-tps', `${F.tps(M.tps)} tok/s`); $$('[data-live-src]').forEach((el) => { el.textContent = `Writing on ${macName()} · ${F.tps(M.tps)} tok/s`; });
+    if (ui.screen === 'lock') { set('[data-la=tps]', F.tps(M.tps)); const g = chatGen(); if (g) { const r = $('.ring'); if (r) { r.firstElementChild.innerHTML = ringSVG((g.promptTokens + g.outTokens) / Math.max(1, S.state.ctx)); set('[data-la=ctx]', kfmt(g.promptTokens + g.outTokens)); } set('[data-la=status]', g.status === 'prefill' ? 'Reading prompt' : 'Writing'); set('[data-la=ctxline]', `Context ${kfmt(g.promptTokens + g.outTokens)} of ${F.ctx(S.state.ctx || 1)} tokens${g.cached ? ` · ${kfmt(g.cached)} cached` : ''}`); } }
+    $$('[data-isl=tps]').forEach((el) => { el.textContent = ui.isl === 'expanded' ? `${F.tps(M.tps)} tok/s` : F.tps(M.tps); });
+    const gen = chatGen(); if (ui.screen === 'lock' && !gen && ui.la) renderLock();
+  });
+  function checkDone() {
+    const g = chatGen();
+    if (g) { ui.la = { state: 'running', chatId: g.chatId, title: (S.chat(g.chatId) || {}).title || 'Chat' }; return; }
+    if (ui.la && ui.la.state === 'running') {
+      const c = S.chat(ui.la.chatId); const m = c && [...c.messages].reverse().find((x) => x.role === 'assistant');
+      ui.la = { state: 'done', chatId: ui.la.chatId, title: `Answer ready: ${(c ? c.title : 'Chat').slice(0, 28)}`, tokens: m && m.stats ? m.stats.tokens : 0, tps: m && m.stats ? m.stats.tps : 0 };
+      if (ui.screen === 'lock') renderLock(); if (ui.screen !== 'app') renderIsland();
+    }
+  }
+
+  /* ------------------------------------------------------------ prototype panel */
+  const panel = A.mountPanel({
+    phone: true, textSize: true,
+    extra: `<h4>iPhone scenarios</h4><div style="display:grid;gap:6px"><button class="btn" data-f="lock">Generate, Then Show Lock Screen</button><button class="btn" data-f="home">Show Home Screen</button><button class="btn" data-f="sleep">Mac Goes to Sleep</button><button class="btn" data-f="wake">Wake Mac</button><button class="btn" data-f="first">Replay First Run</button></div>`,
+    onClick(t) {
+      const f = t.dataset.f; if (!f) return;
+      if (f === 'home') { ui.screen = 'home'; render(); } else if (f === 'sleep') sleepMac(); else if (f === 'wake') { if (mac() && !online()) wake(); }
+      else if (f === 'first') { try { localStorage.removeItem('splash-f-mac'); } catch (e) { /* ignore */ } S.chats.forEach((c) => S.stop(c.id)); ui.conn = { mac: null, status: 'none' }; ui.step = 'intro'; ui.permAsked = false; ui.permDenied = false; ui.screen = 'app'; ui.chatId = null; render(); }
+      else if (f === 'lock') demoLock();
+      panel.open(false);
+    },
+  });
+  async function demoLock() {
+    if (!mac()) { ui.screen = 'lock'; render(); return; }
+    if (!online()) wake();
+    if (!S.isReady()) { toast(`Loading ${S.model(S.lastModel).name} on your Mac first…`); await S.startServer(S.lastModel); ui.applied = snap(); }
+    if (!S.isReady()) { toast('The Mac could not load a model. Open the Mac tab to fix it.'); return; }
+    const c = S.newChat(); ui.tab = 'chats'; ui.chatId = c.id; S.send(c.id, { text: 'Explain speculative decoding in detail, with code', reasoning: ui.think });
+    ui.screen = 'lock'; ui.isl = 'compact'; render();
+  }
+
+  /* ------------------------------------------------------------ boot */
+  function fitFrame() {
+    const fit = $('#fit'); if (innerWidth < 700) { fit.style.transform = 'none'; return; }
+    const k = Math.min(1, (innerHeight - 58) / 864, (innerWidth - 20) / 410); fit.style.transform = `scale(${k})`; fit.style.marginBottom = `${-(864 * (1 - k))}px`;
+  }
+  addEventListener('resize', fitFrame); fitFrame();
+  A.onChange(() => { paintTokens(); });
+  paintTokens();
+  const tick = () => { const c = $('#clock'); if (c) c.textContent = hhmm(); if (ui.screen === 'lock') { const k = $('#lockscr .clock'); if (k) k.textContent = hhmm(); } };
+  setInterval(tick, 15000); tick();
+  S.bindCopy($('#phone'));
+  const h = (location.hash || '').replace('#', ''); if (['chats', 'models', 'mac'].includes(h)) ui.tab = h;
+  try { const id = localStorage.getItem('splash-f-mac'); const m = MACS.find((x) => x.id === id); if (m) ui.conn = { mac: m, status: 'connected' }; } catch (e) { /* ignore */ }
+  S.bindCopy($('#layer'));
+  render();
+})();
+</script>
+</body>
+</html>
