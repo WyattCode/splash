@@ -93,6 +93,18 @@ DFlashDraftLayout draftLayout(uint32_t hiddenSize, uint32_t vocabularySize, uint
   return layout;
 }
 
+namespace {
+
+// Only the kernels read a draft's rings and its context window, which a
+// discrete GPU keeps in its own memory.
+#ifdef __APPLE__
+constexpr metal::BufferStorage kDraftCacheStorage = metal::BufferStorage::Shared;
+#else
+constexpr metal::BufferStorage kDraftCacheStorage = metal::BufferStorage::Private;
+#endif
+
+} // namespace
+
 DFlashDraftRing::DFlashDraftRing(
     metal::MetalBackend &backend, std::shared_ptr<StateAllocationTracker> tracker,
     DraftStateLayout layout, std::string_view label)
@@ -101,7 +113,7 @@ DFlashDraftRing::DFlashDraftRing(
     throw std::invalid_argument("draft state allocation tracker is empty");
   const uint64_t before = backend.memoryStats().allocatedBytes;
   const metal::MetalBuffer base = backend.allocateBuffer(
-      layout.ringBytes(), metal::BufferStorage::Shared, label);
+      layout.ringBytes(), kDraftCacheStorage, label);
   uint64_t cursor = 0;
   for (DFlashDraftRingLayer &layer : layers_) {
     layer.keys = backend.view(base, cursor, layout.tensorBytes());
@@ -129,7 +141,7 @@ DFlashContextWindow::DFlashContextWindow(
   if (!tracker_)
     throw std::invalid_argument("draft state allocation tracker is empty");
   const uint64_t before = backend.memoryStats().allocatedBytes;
-  buffer_ = backend.allocateBuffer(layout.windowBytes(), metal::BufferStorage::Shared, label);
+  buffer_ = backend.allocateBuffer(layout.windowBytes(), kDraftCacheStorage, label);
   actualAllocatedBytes_ =
       metal::allocationDelta(before, backend.memoryStats().allocatedBytes);
   if (actualAllocatedBytes_ < layout.windowBytes())

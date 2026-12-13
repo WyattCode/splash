@@ -38,6 +38,8 @@ set(metal_kernels
     shared/kv_path_commit shared/kv_stage)
 list(TRANSFORM metal_kernels PREPEND ${root}/runtime/metal/kernels/)
 list(TRANSFORM metal_kernels APPEND .metal)
+# Kernels written for CUDA, in place of the Metal ones of their names.
+list(APPEND metal_kernels ${root}/runtime/cuda/kernels/linear_gguf_decode.cu)
 file(GLOB_RECURSE metal_headers CONFIGURE_DEPENDS
     ${root}/runtime/metal/kernels/common/*.h ${root}/runtime/metal/abi/*.h)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

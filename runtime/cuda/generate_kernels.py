@@ -5,7 +5,8 @@ Each source is preprocessed, a `__global__` entry is written for every
 `kernel void` in it, which computes the thread positions Metal's attributes
 name, and the result is embedded in a C++ file that cuda/MetalKernels.cpp
 compiles with NVRTC when a dispatch first names a kernel of it. The Metal
-source stays the only statement of what a kernel does.
+source states what a kernel does, but for the kernels written for CUDA
+(runtime/cuda/kernels), which take the place of the Metal ones of their names.
 
 usage: generate_kernels.py RUNTIME_DIR OUTPUT.cpp SOURCE.metal ...
 """
@@ -273,14 +274,20 @@ def main(runtime, output, sources):
         (Path(stubs) / "metal_stdlib").write_text("")
         (Path(stubs) / "MetalPerformancePrimitives").mkdir()
         (Path(stubs) / "MetalPerformancePrimitives" / "MetalPerformancePrimitives.h").write_text("")
-        for number, source in enumerate(sources):
+        # The CUDA sources first: a Metal kernel of a name one of them has
+        # taken is left out.
+        written = lambda source: Path(source).suffix == ".cu"
+        replaced = set()
+        for number, source in enumerate(sorted(sources, key=lambda source: not written(source))):
             text = program_text(runtime, stubs, source)
             shared, definitions = apart(text)
             program = "#include <metal_stdlib>\n" + shared + "\n"
             out.append(f"const char kSource{number}[] =\n{literal(program)};")
             for index, (name, code, slots) in enumerate(kernels(text)):
-                if not code:
+                if not code or (name in replaced and not written(source)):
                     continue
+                if written(source):
+                    replaced.add(name)
                 if name in names:
                     raise SystemExit(f"two kernels are named {name}")
                 names.add(name)

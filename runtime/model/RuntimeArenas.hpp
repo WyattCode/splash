@@ -568,7 +568,7 @@ prefillTensorBytes(const RuntimeGeometry &geometry,
   using T = PrefillTensor;
   return tensor == T::InputTokens || tensor == T::TargetPositions || tensor == T::DraftPositions ||
          tensor == T::TargetInverseFrequencies || tensor == T::DraftInverseFrequencies ||
-         tensor == T::LinearCounters || tensor == T::LaneLayout;
+         tensor == T::LaneLayout;
 }
 [[nodiscard]] inline metal::MetalBuffer deviceTwin([[maybe_unused]] metal::MetalBackend &backend,
                                                    const metal::MetalBuffer &shared,
@@ -617,8 +617,13 @@ public:
                             -static_cast<float>(dim) / geometry.draftRotaryPairs());
     }
     // Split projections return their counters to zero; they start there.
-    if (const metal::MetalBuffer counters = get(PrefillTensor::LinearCounters))
+    if (const metal::MetalBuffer counters = get(PrefillTensor::LinearCounters)) {
+#ifdef __APPLE__
       std::memset(counters.contents(), 0, counters.sizeBytes());
+#else
+      metal::MetalBackend::zeroBytes(counters);
+#endif
+    }
   }
 
   // Chunk `chunk`'s view of a group's tensor (prefillGroupTensor), or the
@@ -907,11 +912,22 @@ public:
     linearScratch_.sums = allocate(linearSize.sums, metal::BufferStorage::Private, "linear-sums");
     linearScratch_.partials =
         allocate(linearSize.partials, metal::BufferStorage::Private, "linear-partials");
-    linearScratch_.counters =
-        allocate(linearSize.counters, metal::BufferStorage::Shared, "linear-counters");
+    // The kernels count arrivals in the counters with atomics, which across the
+    // bus cost far more than the multiplies; the host only zeroes them here.
+#ifdef __APPLE__
+    constexpr metal::BufferStorage counterStorage = metal::BufferStorage::Shared;
+#else
+    constexpr metal::BufferStorage counterStorage = metal::BufferStorage::Private;
+#endif
+    linearScratch_.counters = allocate(linearSize.counters, counterStorage, "linear-counters");
     linearScratch_.rotated = allocate(linearSize.rotated, metal::BufferStorage::Private, "linear-rotated");
-    if (linearSize.counters)
+    if (linearSize.counters) {
+#ifdef __APPLE__
       std::memset(linearScratch_.counters.contents(), 0, linearSize.counters);
+#else
+      metal::MetalBackend::zeroBytes(linearScratch_.counters);
+#endif
+    }
     bytes_ = decodeArenaBytes(geometry_, operators);
   }
 
