@@ -561,20 +561,41 @@ prefillTensorBytes(const RuntimeGeometry &geometry,
 // The target step tensors (target(), prefillTargetRows) and the prompt's
 // own. A group's tensors (prefillGroupTensor) hold chunk c's rows from c
 // times a chunk's (aligned) bytes on, which get(tensor, c) views.
+// A discrete GPU reads host memory across the bus, so only the tensors the host
+// reads or writes stay in Shared memory: the others are views of a Private twin
+// of the arena, at the same offsets. A Mac's memory is one, and so is its arena.
+[[nodiscard]] constexpr bool hostTensor(PrefillTensor tensor) noexcept {
+  using T = PrefillTensor;
+  return tensor == T::InputTokens || tensor == T::TargetPositions || tensor == T::DraftPositions ||
+         tensor == T::TargetInverseFrequencies || tensor == T::DraftInverseFrequencies ||
+         tensor == T::LinearCounters || tensor == T::LaneLayout;
+}
+[[nodiscard]] inline metal::MetalBuffer deviceTwin([[maybe_unused]] metal::MetalBackend &backend,
+                                                   const metal::MetalBuffer &shared,
+                                                   [[maybe_unused]] const char *label) {
+#ifdef __APPLE__
+  return shared;
+#else
+  return backend.allocateBuffer(shared.sizeBytes(), metal::BufferStorage::Private, label);
+#endif
+}
+
 class PrefillArena final {
 public:
   PrefillArena(metal::MetalBackend &backend, const RuntimeGeometry &geometry,
                 const ops::ExecutionPlans &operators)
       : bytes_(prefillArenaBytes(geometry, operators)), chunks_(geometry.prefillChunks),
         base_(backend.allocateBuffer(bytes_, metal::BufferStorage::Shared, "qwen-shared-prefill")),
-        target_(backend, base_, 0, geometry.target, prefillTargetRows(geometry, operators)) {
+        device_(deviceTwin(backend, base_, "qwen-device-prefill")),
+        target_(backend, device_, 0, geometry.target, prefillTargetRows(geometry, operators)) {
     const auto sizes = prefillTensorBytes(geometry, operators);
     uint64_t cursor = TargetArena::bytes(geometry.target, target_.shape());
     for (uint32_t index = 0; index < sizes.size(); ++index) {
       if (sizes[index]) {
-        tensors_[index] = backend.view(base_, cursor, sizes[index]);
+        const metal::MetalBuffer &home = hostTensor(static_cast<PrefillTensor>(index)) ? base_ : device_;
+        tensors_[index] = backend.view(home, cursor, sizes[index]);
         if (chunks_ > 1 && prefillGroupTensor(static_cast<PrefillTensor>(index)))
-          chunkViews_[index] = TargetArena::groupViews(backend, base_, cursor, sizes[index], chunks_);
+          chunkViews_[index] = TargetArena::groupViews(backend, home, cursor, sizes[index], chunks_);
       }
       cursor += alignUp(sizes[index]);
     }
@@ -630,6 +651,7 @@ private:
   uint64_t bytes_ = 0;
   uint32_t chunks_ = 1;
   metal::MetalBuffer base_;
+  metal::MetalBuffer device_;
   TargetArena target_;
   std::array<metal::MetalBuffer, prefillTensorCount> tensors_{};
   std::array<std::vector<metal::MetalBuffer>, prefillTensorCount> chunkViews_{};
@@ -817,6 +839,21 @@ decodeTensorBytes(const RuntimeGeometry &geometry,
 [[nodiscard]] uint64_t decodePageTableBytes(const RuntimeGeometry &geometry, const ops::ExecutionPlans &operators,
                                             uint32_t pages);
 
+[[nodiscard]] constexpr bool hostTensor(DecodeTensor tensor) noexcept {
+  using T = DecodeTensor;
+  switch (tensor) {
+  case T::InputTokens: case T::DraftPositions: case T::DraftInputTokens: case T::Logits: case T::TargetVocabularyArrivals:
+  case T::SamplingUniforms: case T::ConstraintMasks: case T::OutputTokens: case T::RetainedCount:
+  case T::RetainedRows: case T::AcceptedCount: case T::LaneLayout: case T::Candidates: case T::TreeRows:
+  case T::VerifySources: case T::DraftTreeTokens: case T::DraftTrees: case T::DraftTreeScores:
+  case T::DraftTreeDraws: case T::DraftTreeCaps: case T::DraftTreeSizes: case T::ChainTokens:
+  case T::ChainRates: case T::PageTable: case T::IndexTable: case T::Locations: case T::PenaltyState:
+    return true;
+  default:
+    return false;
+  }
+}
+
 class DecodeArena final {
 public:
   DecodeArena(metal::MetalBackend &backend, RuntimeGeometry geometry,
@@ -824,7 +861,8 @@ public:
       : backend_(backend), geometry_(std::move(geometry)),
         base_(backend_.allocateBuffer(decodeArenaBaseBytes(geometry_, operators), metal::BufferStorage::Shared,
                                       "qwen-shared-decode")),
-        target_(backend_, base_, 0, geometry_.target, decodeTargetRows(geometry_, operators)),
+        device_(deviceTwin(backend_, base_, "qwen-device-decode")),
+        target_(backend_, device_, 0, geometry_.target, decodeTargetRows(geometry_, operators)),
         held_(decodeArenaLanes(geometry_, operators)) {
     if (held_ > kLaneCount)
       throw std::logic_error("decode arena holds more lanes than its slices");
@@ -836,13 +874,14 @@ public:
       sizes_[tensor] = sizes[tensor];
       const uint32_t shares = decodeTensorLanes(static_cast<DecodeTensor>(tensor), held_);
       if (sizes[tensor]) {
+        const metal::MetalBuffer &home = hostTensor(static_cast<DecodeTensor>(tensor)) ? base_ : device_;
         for (uint32_t lane = 0; lane < shares; ++lane) {
           tensors_[lane][tensor] = backend_.view(
-              base_, cursor + uint64_t{lane} * stride, sizes[tensor]);
+              home, cursor + uint64_t{lane} * stride, sizes[tensor]);
         }
         for (uint32_t lanes = 1; lanes <= held_; ++lanes) {
           slices_[lanes - 1][tensor] = backend_.view(
-              base_, cursor, uint64_t{decodeTensorLanes(static_cast<DecodeTensor>(tensor), lanes)} * stride);
+              home, cursor, uint64_t{decodeTensorLanes(static_cast<DecodeTensor>(tensor), lanes)} * stride);
         }
       }
       cursor += alignUp(checkedMultiply(stride, shares, "decode tensor"));
@@ -967,6 +1006,7 @@ private:
   metal::MetalBackend &backend_;
   RuntimeGeometry geometry_;
   metal::MetalBuffer base_;
+  metal::MetalBuffer device_;
   TargetArena target_;
   // The lanes its tensors hold (decodeArenaLanes).
   uint32_t held_ = 0;

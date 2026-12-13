@@ -1466,10 +1466,9 @@ struct Runtime::Impl {
   // A constrained lane keeps its final prompt row, which prefill leaves at
   // its lane's row of Hidden0, until its first mask arrives.
   void captureFinalHidden(Request &entry, uint32_t lane) const {
-    const uint16_t *source =
-        contents<uint16_t>(decodeArena->rows(TargetTensor::Hidden0, {lane, 1}), "target final hidden source");
-    entry.finalTargetHidden.assign(source,
-                                   source + geometry.target.hiddenSize);
+    const MetalBuffer row = decodeArena->rows(TargetTensor::Hidden0, {lane, 1});
+    entry.finalTargetHidden.resize(row.sizeBytes() / sizeof(uint16_t));
+    readHidden(row, entry.finalTargetHidden.data(), "target final hidden source");
   }
 
   static DispatchDraftCapturePlan
@@ -1865,9 +1864,12 @@ struct Runtime::Impl {
           entry.finalTargetHidden.size() != geometry.target.hiddenSize) {
         throw std::logic_error("initial selection state is invalid");
       }
-      std::ranges::copy(entry.finalTargetHidden,
-                        contents<uint16_t>(decodeArena->rows(TargetTensor::Hidden0, {lane, 1}),
-                                           "final prompt hidden"));
+      const MetalBuffer row = decodeArena->rows(TargetTensor::Hidden0, {lane, 1});
+#ifdef __APPLE__
+      std::ranges::copy(entry.finalTargetHidden, contents<uint16_t>(row, "final prompt hidden"));
+#else
+      backend.writeDevice(row, entry.finalTargetHidden.data());
+#endif
       if (samplingEnabled(entry))
         uploadInitialUniform(entry, lane);
       uploadConstraintMasks(lane, entry.maskWords);
@@ -2399,10 +2401,20 @@ struct Runtime::Impl {
   };
 
   // Whether every value of a BF16 row is finite.
-  static bool finiteRow(const MetalBuffer &row) {
-    const uint16_t *bits = contents<uint16_t>(row, "final prefill row");
-    return std::none_of(bits, bits + row.sizeBytes() / sizeof(uint16_t),
-                        [](uint16_t value) { return (value & 0x7F80) == 0x7F80; });
+  bool finiteRow(const MetalBuffer &row) const {
+    std::vector<uint16_t> bits(row.sizeBytes() / sizeof(uint16_t));
+    readHidden(row, bits.data(), "final prefill row");
+    return std::none_of(bits.begin(), bits.end(), [](uint16_t value) { return (value & 0x7F80) == 0x7F80; });
+  }
+
+  // A row of the target's hidden states, which a discrete GPU keeps in its own
+  // memory (hostTensor).
+  void readHidden(const MetalBuffer &row, uint16_t *to, [[maybe_unused]] std::string_view label) const {
+#ifdef __APPLE__
+    std::memcpy(to, contents<uint16_t>(row, label), row.sizeBytes());
+#else
+    backend.readDevice(row, to);
+#endif
   }
 
   // A lane whose command finishes its prompt copies the prompt's row of the
@@ -4034,7 +4046,7 @@ Runtime::prefillAsync(const BatchPlan &plan,
     // lane commits nothing of the chunk.
     std::array<bool, kLaneCount> finite{};
     for (uint32_t lane = 0; lane < items.size(); ++lane)
-      finite[lane] = Impl::finiteRow(outputs.lastRows[lane]);
+      finite[lane] = impl->finiteRow(outputs.lastRows[lane]);
 
     std::vector<ModelStepResult> results;
     results.reserve(items.size());

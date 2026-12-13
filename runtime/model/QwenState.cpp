@@ -30,14 +30,24 @@ void copyExact(const MetalBuffer &destination, const MetalBuffer &source,
   if (destination.sizeBytes() != source.sizeBytes()) {
     throw std::logic_error(std::string(name) + " shape mismatch");
   }
-  if (destination)
+  if (destination) {
+#ifdef __APPLE__
     std::memcpy(writableContents(destination, name),
                 writableContents(source, name), destination.sizeBytes());
+#else
+    metal::MetalBackend::copyBytes(destination, 0, source, 0, destination.sizeBytes());
+#endif
+  }
 }
 
-void clear(const MetalBuffer &buffer, const char *name) {
-  if (buffer)
+void clear(const MetalBuffer &buffer, [[maybe_unused]] const char *name) {
+  if (buffer) {
+#ifdef __APPLE__
     std::memset(writableContents(buffer, name), 0, buffer.sizeBytes());
+#else
+    metal::MetalBackend::zeroBytes(buffer);
+#endif
+  }
 }
 
 // What a state file slot holds of a state: the first `cellBytes` of the
@@ -59,11 +69,17 @@ void copyBesideRecurrent(const MetalBuffer &to, uint64_t toRecurrentBytes, const
                          uint64_t fromRecurrentBytes, const GdnStateLayout &layout) {
   if (!layout.cellBytes())
     return;
+#ifdef __APPLE__
   auto *destination = static_cast<std::byte *>(writableContents(to, "GDN cell"));
   const auto *source = static_cast<const std::byte *>(writableContents(from, "GDN cell"));
   std::memcpy(destination, source, layout.convolutionBytes());
   std::memcpy(destination + layout.convolutionBytes() + toRecurrentBytes,
               source + layout.convolutionBytes() + fromRecurrentBytes, alignUp(layout.auxiliaryBytes));
+#else
+  metal::MetalBackend::copyBytes(to, 0, from, 0, layout.convolutionBytes());
+  metal::MetalBackend::copyBytes(to, layout.convolutionBytes() + toRecurrentBytes, from,
+                                 layout.convolutionBytes() + fromRecurrentBytes, alignUp(layout.auxiliaryBytes));
+#endif
 }
 
 class FileOffload final : public StateOffload {
@@ -186,7 +202,14 @@ QwenGdnCell::QwenGdnCell(metal::MetalBackend &backend,
   if (!bytes)
     return;
   const uint64_t before = backend.memoryStats().allocatedBytes;
-  MetalBuffer base = backend.allocateBuffer(bytes, metal::BufferStorage::Shared, label);
+#ifdef __APPLE__
+  constexpr auto storage = metal::BufferStorage::Shared;
+#else
+  // In GPU memory, which every cycle reads and writes; a state file's IO,
+  // which would read it from the host, is not run here.
+  constexpr auto storage = metal::BufferStorage::Private;
+#endif
+  MetalBuffer base = backend.allocateBuffer(bytes, storage, label);
   buffers_ = kind == GdnCellKind::Running ? gdnCellBuffers(backend, std::move(base), layout)
                                           : cachedCellBuffers(backend, std::move(base), layout);
   actualAllocatedBytes_ =
@@ -799,8 +822,12 @@ std::shared_ptr<const QwenCompositeState>
 QwenStateStorage::promoteRead(uint32_t index, QwenLogicalLengths lengths) {
   return keep(index, lengths, [&](QwenStateReservation &reservation) {
     if (const uint64_t bytes = layout_.target.cachedCellBytes())
+#ifdef __APPLE__
       std::memcpy(writableContents(reservation.buffers().gdn->buffers().stateBase, "cached GDN state"),
                   writableContents(next(index).stateBase, "landed GDN state"), bytes);
+#else
+      metal::MetalBackend::copyBytes(reservation.buffers().gdn->buffers().stateBase, 0, next(index).stateBase, 0, bytes);
+#endif
     copyWindow(index, reservation);
   });
 }

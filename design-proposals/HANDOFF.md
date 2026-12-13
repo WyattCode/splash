@@ -75,7 +75,13 @@
   - **构建和运行**（`dev/cuda-spike/backend/`）：`cuda-backend-test`、`link-check`、`load-probe MODEL_ROOT`、`decode-probe MODEL_ROOT REFERENCE_DIR OUTPUT_DIR [NAME...]`。`decode-probe` 读参考目录的 `manifest.tsv`，逐个提示词预填充并按 draft 周期解码（词强制为参考的），输出文件可以直接交给 `compare-logits`。
   - **模型目录外的前提**：参考结果和 `compare-logits` 在 `/root/p0-reference/`（用 `dev/cuda-spike/` 里的程序生成）。
   - `DeviceCapabilities` 里苹果相关的字段现在是 0，引擎因此走老一代苹果芯片的 kernel 路径。
-- **还没开始**：P4、P5。
+- **P4 进行中（2026-12-13）**：第一轮优化做完，离速度门槛还差约 6 倍。
+  - **瓶颈和改法**：权重、中间结果、GDN 状态、KV 缓存原来都在 Shared 缓冲区，也就是锁页的主机内存，GPU 经 PCIe 读写。现在权重写完后复制进显存（`MetalBackend::placeOnDevice`）；两个 arena 只把主机读写的张量留在内存（`model/RuntimeArenas.hpp` 的 `hostTensor`），其余在显存；GDN 状态和 KV extent 在显存。Mac 路径不变。
+  - **结果**（14 个短提示词，`decode-probe --free`）：解码 2657 个词从 983 秒降到 72 秒（36.7 词/秒）；4k 词的预填充从 366 秒降到 70 秒；强制解码的 logits 和 P3 评过分的逐字节一致（抽查 6 个提示词）。门槛是 4k 上下文、P0 那 12 个请求 ≥ 236 词/秒，还没按那组请求测。
+  - **剩下的瓶颈**：解码和预填充的时间都在 `gguf_decode_sg_*`、`gguf_prefill_*`，即读量化权重的矩阵乘法。`simdgroup_matrix` 靠 warp shuffle 模拟，编译结果没有局部内存溢出，垫片层没有明显可改的地方。下一步是按量化格式写原生 CUDA kernel，登记进 `runtime/cuda/Kernels.cpp`，替掉编译出来的那份。
+  - **查瓶颈的方法**：`nsys profile --trace=cuda`，再 `nsys stats --report cuda_gpu_kern_sum`。
+  - **暂时的简化**：硬盘上的 KV 分层和状态文件要在主机端读 KV 和 GDN 状态，现在用不了（这次验证不做）；两个 arena 在显存和内存各占一整份（约 900 MB 是浪费的）；权重在内存里还留着一份。
+- **还没开始**：P5。
 
 ## 仓库状态
 

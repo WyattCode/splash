@@ -17,6 +17,18 @@
 #include <thread>
 
 namespace splash::model {
+namespace {
+
+// Writes an image, then moves it where the GPU reads it fastest.
+void writeImage([[maybe_unused]] metal::MetalBackend &backend, const ImageWriter &write,
+                const metal::MetalBuffer &buffer) {
+  write(contentsOf(buffer), buffer);
+#ifndef __APPLE__
+  backend.placeOnDevice(buffer);
+#endif
+}
+
+} // namespace
 
 WeightFile WeightImages::load(ImagePlan image) {
   // A restore's writer holds its image in place (restore()).
@@ -24,7 +36,7 @@ WeightFile WeightImages::load(ImagePlan image) {
   metal::MetalBuffer buffer =
       released_ ? backend_->reserveBuffer(image.bytes, metal::BufferStorage::Shared, image.component)
                 : backend_->allocateBuffer(image.bytes, metal::BufferStorage::Shared, image.component);
-  if (!released_) image.write(contentsOf(buffer), buffer);
+  if (!released_) writeImage(*backend_, image.write, buffer);
   WeightFile file(*backend_, buffer, image.component, image.magic, image.layer, image.type,
                   image.declaredBytes ? image.declaredBytes : buffer.sizeBytes(), contentIdentity_,
                   std::move(image.planned), std::move(image.formats));
@@ -81,9 +93,9 @@ bool WeightImages::restore(const metal::AllocationAdmission &admit) {
     // The image stays in place: load(), the only call that adds one, refuses
     // a restore under way.
     auto writing = std::make_unique<Writing>();
-    writing->thread = std::thread([&image, &state = *writing, written = written_] {
+    writing->thread = std::thread([&image, &backend = *backend_, &state = *writing, written = written_] {
       try {
-        image.write(contentsOf(image.buffer), image.buffer);
+        writeImage(backend, image.write, image.buffer);
       } catch (...) {
         state.failure = std::current_exception();
       }

@@ -80,6 +80,7 @@ struct Memory {
   std::string label;
   void *host = nullptr;   // Shared only
   void *device = nullptr; // null once released
+  bool placed = false;    // Shared, with device its own copy (placeOnDevice)
 
   Memory() = default;
   Memory(const Memory &) = delete;
@@ -131,9 +132,10 @@ struct Memory {
     if (!device) return;
     if (storage == BufferStorage::Shared)
       cudaFreeHost(host);
-    else
+    if (storage != BufferStorage::Shared || placed)
       cudaFree(device);
     host = device = nullptr;
+    placed = false;
     accounting->remove(accountedBytes);
   }
 };
@@ -641,8 +643,6 @@ MetalBuffer MetalBackend::reserveBuffer(uint64_t bytes, BufferStorage storage,
   if (!bytes) throw MetalBackendError("buffer size must be positive");
   if (bytes > impl_->capabilities.maxBufferLengthBytes)
     throw MetalBackendError("buffer exceeds maxBufferLength");
-  if (reach == BufferReach::Addressed && storage != BufferStorage::Shared)
-    throw MetalBackendError("only a Shared buffer is reached by its address");
   auto memory = std::make_shared<Memory>();
   memory->accounting = impl_->core->accounting;
   memory->lengthBytes = bytes;
@@ -700,6 +700,69 @@ void MetalBackend::restoreMemory(const MetalBuffer &buffer) {
   Memory &memory = *buffer.impl_->memory;
   if (memory.device) throw MetalBackendError("buffer memory is not released");
   memory.allocate();
+}
+
+void MetalBackend::placeOnDevice(const MetalBuffer &buffer) {
+  if (!impl_->owns(buffer.impl_.get())) throw MetalBackendError("buffer is not a buffer of this backend");
+  Memory &memory = *buffer.impl_->memory;
+  if (buffer.impl_->offsetBytes || buffer.impl_->lengthBytes != memory.lengthBytes)
+    throw MetalBackendError("a view's memory is its base buffer's");
+  if (memory.storage != BufferStorage::Shared || memory.reach != BufferReach::Bound)
+    throw MetalBackendError("only a Bound Shared buffer moves to GPU memory");
+  if (impl_->core->inFlight) throw MetalBackendError("cannot move memory with a command in flight");
+  if (!memory.device) throw MetalBackendError("buffer memory is released");
+  if (memory.placed) return;
+  const auto refuse = [&memory](const std::string &why) {
+    throw MetalAllocationError("CUDA allocation of " + std::to_string(memory.lengthBytes) + " bytes" +
+                               (memory.label.empty() ? "" : " for " + memory.label) + " " + why);
+  };
+  size_t available = 0, total = 0;
+  check(cudaMemGetInfo(&available, &total), "memory query");
+  if (memory.lengthBytes > available) refuse("exceeds what is free on the GPU");
+  void *copy = nullptr;
+  const cudaError_t error = cudaMalloc(&copy, memory.lengthBytes);
+  if (error != cudaSuccess) refuse(cudaMessage("device allocation", error));
+  cudaError_t copied = cudaMemcpy(copy, memory.host, memory.lengthBytes, cudaMemcpyHostToDevice);
+  if (copied == cudaSuccess) copied = cudaStreamSynchronize(cudaStreamLegacy);
+  if (copied != cudaSuccess) {
+    cudaFree(copy);
+    refuse(cudaMessage("copy to the GPU", copied));
+  }
+  memory.device = copy;
+  memory.placed = true;
+}
+
+void MetalBackend::readDevice(const MetalBuffer &buffer, void *to) const {
+  if (!impl_->owns(buffer.impl_.get())) throw MetalBackendError("buffer is not a buffer of this backend");
+  check(cudaMemcpy(to, buffer.impl_->devicePointer(), buffer.impl_->lengthBytes, cudaMemcpyDeviceToHost),
+        "copy from the GPU");
+}
+
+void MetalBackend::writeDevice(const MetalBuffer &buffer, const void *from) const {
+  if (!impl_->owns(buffer.impl_.get())) throw MetalBackendError("buffer is not a buffer of this backend");
+  check(cudaMemcpy(buffer.impl_->devicePointer(), from, buffer.impl_->lengthBytes, cudaMemcpyHostToDevice),
+        "copy to the GPU");
+}
+
+void MetalBackend::copyBytes(const MetalBuffer &to, uint64_t toOffset, const MetalBuffer &from, uint64_t fromOffset,
+                             uint64_t bytes) {
+  const auto holds = [bytes](const MetalBuffer &buffer, uint64_t offset) {
+    return buffer && buffer.impl_->memory->device && offset <= buffer.impl_->lengthBytes &&
+           bytes <= buffer.impl_->lengthBytes - offset;
+  };
+  if (!holds(to, toOffset) || !holds(from, fromOffset)) throw MetalBackendError("copy outside a buffer");
+  if (!bytes) return;
+  check(cudaMemcpy(to.impl_->devicePointer() + toOffset, from.impl_->devicePointer() + fromOffset, bytes,
+                   cudaMemcpyDefault),
+        "copy");
+  // A copy between two places in GPU memory returns before it is done.
+  check(cudaStreamSynchronize(cudaStreamLegacy), "copy");
+}
+
+void MetalBackend::zeroBytes(const MetalBuffer &buffer) {
+  if (!buffer || !buffer.impl_->memory->device) throw MetalBackendError("cannot zero released memory");
+  check(cudaMemset(buffer.impl_->devicePointer(), 0, buffer.impl_->lengthBytes), "zeroing");
+  check(cudaStreamSynchronize(cudaStreamLegacy), "zeroing");
 }
 
 // Every allocation is resident here, so there is nothing to declare: only the

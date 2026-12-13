@@ -90,8 +90,15 @@ metal::AllocationResult PageStorage::allocateExtent(uint32_t extent, PageForm fo
     const uint64_t bytes = extentBytes(form);
     const std::string label = form == PageForm::Full ? "kv-extent-" : "kv-index-extent-";
     return admit(bytes, [&] {
+#ifdef __APPLE__
+        constexpr auto storage = metal::BufferStorage::Shared;
+#else
+        // In GPU memory, which attention reads; the SSD tier, which would
+        // read the pages from the host, is not run here.
+        constexpr auto storage = metal::BufferStorage::Private;
+#endif
         metal::MetalBuffer allocated = backend_.allocateBuffer(
-            bytes, metal::BufferStorage::Shared,
+            bytes, storage,
             label + std::to_string(extent * extentPages_), metal::BufferReach::Addressed);
         if (allocated.gpuAddress() & SPLASH_KV_PAGE_INDEX_MASK) {
             throw std::logic_error(

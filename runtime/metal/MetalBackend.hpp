@@ -462,6 +462,22 @@ public:
   // contents undefined until written.
   void releaseMemory(const MetalBuffer &buffer);
   void restoreMemory(const MetalBuffer &buffer);
+#ifndef __APPLE__
+  // A discrete GPU reads a Shared buffer across the bus. This copies one that
+  // is now written into GPU memory, where dispatches read it from then on;
+  // contents() keeps reading the host's copy. Neither side may write it again
+  // until releaseMemory. For a whole Bound buffer with no command in flight.
+  void placeOnDevice(const MetalBuffer &buffer);
+  // Copies all of a Private view out of or into GPU memory, for the host's
+  // rare reads and writes of one. Not from a completion callback.
+  void readDevice(const MetalBuffer &buffer, void *to) const;
+  void writeDevice(const MetalBuffer &buffer, const void *from) const;
+  // Copies between views and zeroes one, in GPU memory or the host's. Not from
+  // a completion callback.
+  static void copyBytes(const MetalBuffer &to, uint64_t toOffset, const MetalBuffer &from, uint64_t fromOffset,
+                        uint64_t bytes);
+  static void zeroBytes(const MetalBuffer &buffer);
+#endif
   // Names the Addressed buffers whose GPU addresses the bytes of `table`, a
   // view of a Shared buffer, hold: each encoder that uses the table makes
   // them resident (useResources, for reading and writing) as the command is
