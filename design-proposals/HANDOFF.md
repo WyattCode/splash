@@ -64,14 +64,16 @@
     ```
   - 测试没覆盖的：GPU 出错（kernel 越界等）后的处理路径。
   - `dev/tools/check_architecture.py` 加了 `cuda` 层，并允许 `runtime/cuda/` 实现 `gpuAddress()`。
-- **P3 进行中（2026-12-13）**：Qwen3.8-27B 目标模型在 CUDA 上跑通了预填充，和 llama.cpp 参考结果一致。
-  - **结果**：4 个提示词（29 到 71 个词，中英文），最后一个位置 top-1 全部相同，KL 散度最大 0.0038 nats（标准是 ≤0.01）。每个提示词只比了一个位置。
+- **P3 的正确性已通过（2026-12-13）**：Qwen3.8-27B 在 CUDA 上预填充加带 draft 的解码，和 llama.cpp 参考结果一致。
+  - **结果**：20 个提示词全部 4190 个位置，top-1 一致 99.45%（标准 ≥99%），KL 均值 0.00044（≤0.01），23 个分歧位置的最大差距 0.131 nats（≤0.5）。解码时词强制为参考的，每个周期验证全部 8 行。
+  - 计划里“不开 draft 单独解码”的那次阶段检查没有单做：直接跑的是带 draft 的周期，它用目标模型算出同样的每一行。
+  - **draft 实测**（`decode-probe --free`，不强制，引擎自己贪心生成，前 14 个提示词）：43% 的提议被接受，平均每个周期 3.98 个词。llama.cpp 在 P0 的提示词上是 40%、4.18，两组提示词不同，只能看量级。8 个提示词的生成中途和 llama.cpp 分了岔，分岔处前两名候选都相差不到 0.15 nats（几乎打平）。
   - **kernel 不用改写**：`runtime/metal/kernels/*.metal` 原样编译。`runtime/cuda/generate_kernels.py` 在构建时生成入口，NVRTC 在首次使用时编译（缓存在 `~/.cache/splash/cuda`），`runtime/cuda/msl/metal_stdlib` 把用到的那部分 Metal 语言对应到 CUDA。原来手写的 `row_copy.cu` 删掉了。
-  - **性能还完全没做**：8x8 矩阵指令和 `matmul2d` 是逐元素模拟的。首次编译一个新提示词要几分钟，缓存之后 71 个词的预填充约 10 秒。P4 要把热点换成原生实现。
+  - **性能还完全没做**：8x8 矩阵指令和 `matmul2d` 是逐元素模拟的。首次编译要几分钟。编译缓存之后，预填充约 11 个词每秒（4k 要 6 分钟，16k 要 26 分钟），解码在词全部命中时约 5 个词每秒。长提示词超过引擎看门狗的时限，`decode-probe` 放宽到了 1 小时（引擎本身没改）。P4 要把热点换成原生实现。
   - **Linux 版的其他部分**：`GgufPreparation`、`ModelFactory`、`WeightImages`、`WeightStore` 加了 `#ifdef __APPLE__` 分支；另有 `model/ModelDescriptorLinux.cpp`（只认 Qwen3.8-27B 的 GGUF、不带视觉）、`model/SafetensorsCheckpointLinux.cpp`、`ane/Unavailable.cpp`。
   - **模型目录**：`/root/models/qwen3.8-27b-root`（链接到 GGUF 和 `/root/models/dflash2-safetensors`；`config.json` 用 `install/gguf.py` 的 `model_config` 从 GGUF 推出，没有分词器）。
-  - **构建和运行**（`dev/cuda-spike/backend/`）：`cuda-backend-test`、`link-check`、`load-probe MODEL_ROOT`、`decode-probe MODEL_ROOT TOKENS.u32 OUTPUT_DIR END ROWS`。END 取 `manifest.tsv` 里的 prompt 长度、ROWS 取 1，就是只做预填充并写出最后一行 logits。
-  - **下一步**：`decode-probe` 用 ROWS > 1 跑解码周期（要 draft 的程序，还没试过），然后按 `compare_logits.cpp` 的标准比完整的一组位置。
+  - **构建和运行**（`dev/cuda-spike/backend/`）：`cuda-backend-test`、`link-check`、`load-probe MODEL_ROOT`、`decode-probe MODEL_ROOT REFERENCE_DIR OUTPUT_DIR [NAME...]`。`decode-probe` 读参考目录的 `manifest.tsv`，逐个提示词预填充并按 draft 周期解码（词强制为参考的），输出文件可以直接交给 `compare-logits`。
+  - **模型目录外的前提**：参考结果和 `compare-logits` 在 `/root/p0-reference/`（用 `dev/cuda-spike/` 里的程序生成）。
   - `DeviceCapabilities` 里苹果相关的字段现在是 0，引擎因此走老一代苹果芯片的 kernel 路径。
 - **还没开始**：P4、P5。
 
@@ -113,7 +115,7 @@
    - 新机器上 `origin` 指向 fork，`upstream` 指向上游；旧机器上 `origin` 指向的是上游，别混了。
    - 5090 主机和 Linux 机器都往 `cuda-spike` 推。每次开工前先 `git pull --rebase`。
    - 每周跟一次上游：`git rebase upstream/main`，然后 `git push --force-with-lease`。rebase 之前，先确认另一台机器的改动都已经推上来了。
-4. P0 已完成，P1 和 P2 在 5090 主机上已通过。Linux 机器只差把上面 P1 的三条命令跑一遍；5090 主机下一步是 P3。
+4. P0 已完成，P1 和 P2 在 5090 主机上已通过。Linux 机器只差把上面 P1 的三条命令跑一遍；5090 主机下一步是 P4。
 
 ## 还没定的事
 
