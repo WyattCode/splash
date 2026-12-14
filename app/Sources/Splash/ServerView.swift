@@ -1166,7 +1166,9 @@ private struct DownloadSheet: View {
             } header: {
                 switch target {
                 case .model: Text("Download Another Model").font(.appHeadline)
-                case .component(let kind, _): Text("Download \(kind.title)").font(.appHeadline)
+                // A title each: Chinese sets a space before "LoRA" and none before its own words.
+                case .component(.draft, _): Text("Download Draft Model").font(.appHeadline)
+                case .component(.lora, _): Text("Download LoRA Adapter").font(.appHeadline)
                 }
             } footer: {
                 switch target {

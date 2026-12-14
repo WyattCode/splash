@@ -284,7 +284,10 @@ struct LaunchOption: Identifiable, Sendable {
     /// What the option lacks to have effect with the others set as they are; nil while it has it.
     func lacks(_ settings: ServeSettings) -> String? {
         let reasons = requires.filter { !$0.met(settings) }.map(\.reason)
-        return reasons.isEmpty ? nil : reasons.joined(separator: " ")
+        // Joined as the language joins sentences: Chinese puts no space after its full stop.
+        return reasons.dropFirst().reduce(reasons.first) { joined, reason in
+            joined.map { String(localized: "\($0) \(reason)") }
+        }
     }
 
     /// Whether the option has effect with the others set as they are.

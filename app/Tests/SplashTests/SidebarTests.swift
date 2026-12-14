@@ -34,6 +34,20 @@ struct SidebarTests {
                 == "Context length Auto · Memory limit 32 GB · Max concurrent requests 8")
     }
 
+    /// The closed card's summary names main options alone; a setting saved under Advanced, as Loop
+    /// is, is counted beside it.
+    @MainActor @Test func theClosedLaunchOptionsCountWhatAdvancedHasSet() {
+        let family = ServeSettingsTests.moe
+        var settings = ServeSettings(values: [:])
+        func modified() -> Int { LaunchOptions.groups(for: family, settings: settings).reduce(0) { $0 + $1.count } }
+        #expect(modified() == 0)
+        settings["--max-concurrent-requests"] = "8"
+        #expect(modified() == 0, "a main option is in the summary already")
+        settings["--queue-size"] = "64"
+        #expect(modified() == 1)
+        #expect(LaunchOptions.modifiedInAdvanced(modified()) == "1 modified in Advanced")
+    }
+
     /// A value the model refuses is not what it starts on, so the closed card doesn't say it.
     @Test func theClosedLaunchOptionsSayAutoForAValueTheModelRefuses() {
         var settings = ServeSettings(values: [:])

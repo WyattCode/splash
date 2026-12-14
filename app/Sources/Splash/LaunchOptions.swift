@@ -20,11 +20,13 @@ struct LaunchOptions: View {
         // What the model running pays in context for answering more requests at once than four.
         let cost = state.server.phase == .ready ? state.server.lanesCost : nil
         let groups = Self.groups(for: family, settings: state.options)
+        let modified = groups.reduce(0) { $0 + $1.count }
         GroupedSection {
             DisclosureRow(title: LaunchOption.Section.main.title, open: Binding(get: { open }, set: { shows in
                 state.showsLaunchOptions = shows
                 if !shows { advanced = false }
-            }), detail: open ? nil : Self.summary(state.options, for: family))
+            }), detail: open ? nil : Self.summary(state.options, for: family),
+                          count: open ? 0 : modified, counted: Self.modifiedInAdvanced(modified))
                 // On the title's line, so that it takes no height of its own. It goes at once as the
                 // card closes, and comes once the summary whose place it takes has gone.
                 .overlay(alignment: .trailing) { if open { restoreDefaults(family).transition(Motion.comingAndGoing) } }
@@ -43,7 +45,7 @@ struct LaunchOptions: View {
             if open {
                 Fold {
                     DisclosureRow(title: String(localized: "Advanced"), open: row.disclosure($advanced) { row.view },
-                                  count: groups.reduce(0) { $0 + $1.count })
+                                  count: modified)
                         .background(ViewAnchor { row.view = $0 })
                     if advanced {
                         Fold {
@@ -116,6 +118,12 @@ struct LaunchOptions: View {
             return "\(option.title) \(value)"
         }
         .joined(separator: " · ")
+    }
+
+    /// What the closed card says of the `count` settings saved under Advanced, which its summary
+    /// of the main options leaves out.
+    static func modifiedInAdvanced(_ count: Int) -> String {
+        String(localized: "\(count) modified in Advanced")
     }
 
     /// What `option`'s row warns of with `settings` on a model of `family`, if anything.

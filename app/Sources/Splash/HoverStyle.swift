@@ -135,6 +135,8 @@ struct DisclosureRow: View {
     var detail: String?
     var hint: String?
     var count = 0
+    /// What says `count`, where "n modified" alone would not say of what.
+    var counted: String?
 
     var body: some View {
         Button {
@@ -152,7 +154,9 @@ struct DisclosureRow: View {
                 }
                 Spacer()
                 if count > 0 {
-                    Text("\(count) modified")
+                    (counted.map { Text(verbatim: $0) } ?? Text("\(count) modified"))
+                        // Whole on its line: the detail before it gives way.
+                        .fixedSize()
                         .font(.appCallout).monospacedDigit()
                         .foregroundStyle(.tint)
                         .contentTransition(.identity)

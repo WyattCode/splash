@@ -506,6 +506,7 @@
 "%@ %@" = "%1$@%2$@";
 "%@, modified" = "%@，已修改";
 "%lld modified" = "%lld 项已修改";
+"%lld modified in Advanced" = "%lld 项高级设置已修改";
 "API Settings" = "API 设置";
 "Activation precision" = "激活值精度";
 "Active state precision" = "运行中状态精度";
@@ -538,7 +539,8 @@
 "Daily write budget" = "每日写入额度";
 "Decode-to-prefill time ratio" = "生成与读取时间比";
 "Default thinking level" = "默认思考级别";
-"Download %@" = "下载%@";
+"Download Draft Model" = "下载草稿模型";
+"Download LoRA Adapter" = "下载 LoRA 适配器";
 "Download from Hugging Face…" = "从 Hugging Face 下载…";
 "Downloading %@ (%@)" = "正在下载 %1$@（%2$@）";
 "Downloading the Loop adapter" = "正在下载循环层适配器";
@@ -598,7 +600,7 @@
 "Turn off “Text only” to enable vision." = "关闭“仅文本”后才能启用视觉。";
 "Turn on the SSD cache by choosing a size." = "请先选择容量以启用 SSD 缓存。";
 "Turn on “Keep after stopping”." = "请先开启“停止后保留”。";
-"Turn on “Neural Engine for long prompts”." = "请先开启“长提示词使用神经网络引擎”。";
+"Turn on “Neural Engine for long prompts”." = "请先开启“长提示使用神经网络引擎”。";
 "Use Default Chat Template" = "使用默认聊天模板";
 "Use the first alias in API responses and list it first in the model list." = "在 API 回复中使用第一个别名，并在模型列表中把它排在最前。";
 "Used when a request leaves the thinking level unspecified. Chat has its own setting." = "请求未指定思考级别时使用。应用内聊天有自己的设置。";

@@ -1049,6 +1049,16 @@ extension ServerScreenTests {
     }
 }
 
+@MainActor @Observable private final class PageHeight {
+    var value: CGFloat = 1600
+}
+
+private struct PageHeightSample: View {
+    let sample: PageHeight
+
+    var body: some View { Color.clear.frame(height: sample.value) }
+}
+
 /// A grouped page of the launch options between sections, the one under them with a red row.
 private struct LaunchOptionsSample: View {
     var row = ScrollTarget()
@@ -1166,6 +1176,34 @@ extension ServerScreenTests {
         pump(Motion.settleSpring.settlingDuration * 2)
         #expect(clip.bounds.minY == manual)
         #expect(row.link == nil)
+    }
+
+    /// A page that shrinks at its end and takes its height back before the scroll to the new end
+    /// has drawn a step keeps that height: the scroll went on and cut the document to the shorter
+    /// one, its end out of reach until something else changed the layout.
+    @Test func aPageThatGrowsBackBeforeItsScrollStepsKeepsItsHeight() throws {
+        let (state, folder) = AppState.forTests()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sample = PageHeight()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: GroupedPage(column: 600) { PageHeightSample(sample: sample) }
+            .environment(state))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        pump(0.3)
+        let scroll = try #require(window.contentView?.pageScroll)
+        let document = try #require(scroll.documentView)
+        let full = document.frame.height
+        scroll.scroll(by: full - scroll.contentView.bounds.height - scroll.contentView.bounds.minY)
+        pump(0.1)
+        sample.value = 400
+        window.contentView?.layoutSubtreeIfNeeded()
+        sample.value = 1600
+        window.contentView?.layoutSubtreeIfNeeded()
+        pump(Motion.settleSpring.settlingDuration * 2)
+        #expect(document.frame.height == full)
     }
 
     /// Closing Advanced before its options have unfolded ends the scroll to them within the time

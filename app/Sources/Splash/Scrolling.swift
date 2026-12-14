@@ -130,7 +130,8 @@ private struct Scroller<Content: View>: NSViewRepresentable {
         func measured(_ height: CGFloat) {
             guard let scroll, let document = scroll.documentView else { return }
             let size = NSSize(width: scroll.contentView.bounds.width, height: max(1, height.rounded(.up)))
-            guard document.frame.size != size else { return }
+            // The height the document has already, mid-scroll to a shorter one: that scroll ends.
+            guard document.frame.size != size else { return stop() }
             let clip = scroll.contentView
             let end = max(size.height - clip.bounds.height + scroll.contentInsets.bottom, -scroll.contentInsets.top)
             if !Motion.reduced, size.width == document.frame.width, clip.bounds.minY > end + 0.5 {
