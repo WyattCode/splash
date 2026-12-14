@@ -43,18 +43,20 @@ struct ServerView: View {
         }
         .toolbarLine()
         .onAppear { state.refresh() }
-        .sheet(isPresented: Bindable(state).asksForModel) { CustomModelSheet() }
+        .sheet(item: Bindable(state).downloadSheet) { DownloadSheet(target: $0) }
     }
 }
 
 extension AppState {
     /// What is said of the files added to `model`: its vision projector, which Text only leaves out
-    /// of the start, and its draft.
+    /// of the start, its draft, adapter and chat template.
     func fileWords(of model: String) -> [String?] {
         let files = modelFiles[model]
         return [files?.projector.map { _ in settings(for: model).textOnly ? String(localized: "projector off (Text only)")
             : String(localized: "with projector") },
-                files?.draft.map { _ in String(localized: "with draft") }]
+                files?.draft.map { _ in String(localized: "with draft") },
+                files?.lora.map { _ in "LoRA" },
+                files?.chatTemplate.map { _ in String(localized: "custom template") }]
     }
 
     /// Asks for model files on this Mac: a GGUF file, or the folder of an MLX or GGUF model.
@@ -122,6 +124,12 @@ private struct ServerSections: View {
                             NoticeRow(title: String(localized: "\(name) couldn’t download"), message: failure.message, log: .downloads,
                                       dismiss: state.installer.dismissFailure,
                                       action: (String(localized: "Download Again"), { state.download(failure.model) }))
+                        case .component(let kind, let model):
+                            NoticeRow(title: String(localized: "Couldn’t download \(failure.model) for \(state.displayName(of: model))"),
+                                      message: failure.message, log: .downloads, dismiss: state.installer.dismissFailure,
+                                      action: state.isInstalled(model) ? (String(localized: "Download Again"), {
+                                          state.downloadComponent(kind, repo: failure.model, for: model)
+                                      }) : nil)
                         case .check:
                             NoticeRow(title: String(localized: "Splash couldn’t check \(name) for updates"), message: failure.message,
                                       log: .downloads, dismiss: state.installer.dismissFailure,
@@ -165,7 +173,7 @@ private struct ServerSections: View {
                         SectionTitle(text: String(localized: "Models on This Mac"))
                     }
                 }
-                LaunchOptions(advanced: advanced)
+                LaunchOptions(advanced: advanced, expanded: advanced ? Set(LaunchOption.Section.allCases) : [])
             }
             Suggestions(variants: available, best: suggestions.first, first: first)
             if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
@@ -746,7 +754,7 @@ private struct DownloadRow: View {
                 return String(localized: "Downloading its draft: \(Format.size(draft.done)) of \(Format.size(draft.total))")
             }
             switch installer.work {
-            case .download: return String(localized: "Preparing download…")
+            case .download, .component: return String(localized: "Preparing download…")
             case .check: return String(localized: "Asking Hugging Face…")
             case .removal: return String(localized: "Removing its files…")
             }
@@ -871,43 +879,36 @@ private struct DeletionQuestion: ViewModifier {
         .confirmationDialog("Delete \(state.displayName(of: model.id))?", isPresented: $deleting) {
             Button("Delete", role: .destructive) { state.delete(model.id) }
         } message: {
-            if let bytes = model.bytes {
-                Text("Its files, \(Format.size(bytes)), go from the Hugging Face cache, where the splash command and other apps may use them too, unless another model on this Mac uses them.")
-            } else {
-                Text("Its files go from the Hugging Face cache, where the splash command and other apps may use them too, unless another model on this Mac uses them.")
-            }
+            Text(model.bytes.map { String(localized: "This removes the model’s files (\(Format.size($0))) from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately.") }
+                 ?? String(localized: "This removes the model’s files from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately."))
         }
     }
 }
 
 /// What can be done with a model, as the card's menu, its row's button and a right click on its
-/// row give it. Model files on this Mac: choose a vision projector, a GGUF's alone, and a draft in
-/// place of their family's, show them in the Finder or take them off the list. A model Splash
-/// installed: check it for updates, which its starts don't ask the Hub for, copy its ID or delete
-/// it.
+/// row give it: choose its draft, LoRA adapter and chat template, and a GGUF's vision projector for
+/// model files on this Mac; then show such files in the Finder or take them off the list, or, for a
+/// model Splash installed, check it for updates, which its starts don't ask the Hub for, copy its ID
+/// or delete it.
 private struct ModelActions: View {
     @Environment(AppState.self) private var state
     let model: InstalledModel
     @Binding var deleting: Bool
 
     var body: some View {
+        if model.gguf && model.local {
+            fileChoice(String(localized: "Vision Projector"), \.projector, reset: String(localized: "Remove Vision Projector"),
+                       message: String(localized: "Choose the GGUF vision projector for this model, such as mmproj-BF16.gguf."))
+        }
+        componentMenu(.draft)
+        componentMenu(.lora)
+        fileChoice(String(localized: "Chat Template"), \.chatTemplate, reset: String(localized: "Use Default Chat Template"),
+                   message: String(localized: "Choose a Jinja template for this model. It takes effect the next time the model starts."))
+        Divider()
         if model.local {
-            let files = state.modelFiles[model.id] ?? AppState.ModelFiles()
-            if model.gguf {
-                Button(files.projector == nil ? "Choose Vision Projector…" : "Change Vision Projector…") { chooseProjector() }
-                if files.projector != nil {
-                    Button("Remove Vision Projector") { state.modelFiles[model.id, default: files].projector = nil }
-                }
-            }
-            Button(files.draft == nil ? "Choose Draft Model…" : "Change Draft Model…") { chooseDraft() }
-            if files.draft != nil {
-                Button("Use the Family’s Draft") { state.modelFiles[model.id, default: files].draft = nil }
-            }
-            Divider()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: model.id)]) }
             Button("Remove from List") { state.removeLocal(model.id) }
         } else {
-            // One download at a time; the model that runs is checked or deleted once stopped.
             let busy = !state.ready || state.installer.running || state.serving(model.id)
             Button("Check for Updates") { state.checkForUpdates(model.id) }
                 .disabled(busy)
@@ -918,28 +919,75 @@ private struct ModelActions: View {
         }
     }
 
-    /// Asks for the GGUF vision projector the model files start with, from their folder.
-    private func chooseProjector() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = UTType(filenameExtension: "gguf").map { [$0] } ?? []
-        panel.directoryURL = model.id.hasSuffix(".gguf") ? URL(filePath: model.id).deletingLastPathComponent() : URL(filePath: model.id)
-        panel.prompt = String(localized: "Choose")
-        panel.message = String(localized: "Choose the GGUF vision projector of this model, such as mmproj-BF16.gguf.")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        state.modelFiles[model.id, default: AppState.ModelFiles()].projector = url.path
+    /// Keep the current folder in the menu even when it came from this Mac, outside the Hub cache.
+    private func componentMenu(_ kind: ModelComponent) -> some View {
+        let selection = Binding(get: { state.componentPath(kind, for: model.id) },
+                                set: { state.setComponent(kind, path: $0, for: model.id) })
+        let changing = state.installer.running && state.installer.work == .component(kind, model: model.id)
+        // A nested inline Picker in this context menu produces disabled items on macOS.
+        func option(_ label: String, _ path: String?) -> some View {
+            Button { selection.wrappedValue = path } label: {
+                if selection.wrappedValue == path {
+                    Label(label, systemImage: "checkmark")
+                } else {
+                    Text(verbatim: label)
+                }
+            }
+        }
+        return Menu(kind.title) {
+            let installed = state.components(kind)
+            option(kind == .draft ? String(localized: "Automatic") : String(localized: "None"), nil)
+            if let current = selection.wrappedValue, !installed.contains(where: { $0.path == current }) {
+                option(URL(filePath: current).lastPathComponent, current).help(current)
+            }
+            ForEach(installed, id: \.path) { item in
+                option(item.repo, item.path).help(item.path)
+            }
+            Divider()
+            Button("Choose Local Folder…") {
+                let message = kind == .draft ? String(localized: "Choose the folder of a DFlash2 draft for this model.")
+                    : String(localized: "Choose a PEFT folder containing adapter_config.json and adapter_model.safetensors.")
+                choose(selection, directory: true, message: message)
+            }
+            Button("Download from Hugging Face…") { state.downloadSheet = .component(kind, model: model.id) }
+                .disabled(state.installer.running || !state.ready)
+        }
+        .disabled(changing || state.removing(model.id))
     }
 
-    /// Asks for the folder of the DFlash2 draft the model files start with.
-    private func chooseDraft() {
+    /// A projector or template only needs a submenu once there is a file to change or clear.
+    @ViewBuilder private func fileChoice(_ title: String, _ key: WritableKeyPath<AppState.ModelFiles, String?>,
+                                         reset: String, message: String) -> some View {
+        let file = Binding(get: { state.modelFiles[model.id]?[keyPath: key] },
+                           set: { state.modelFiles[model.id, default: AppState.ModelFiles()][keyPath: key] = $0 })
+        if let path = file.wrappedValue {
+            Menu(title) {
+                Text(URL(filePath: path).lastPathComponent).help(path)
+                Button("Change…") { choose(file, projector: key == \.projector, message: message) }
+                Button(reset) { file.wrappedValue = nil }
+            }
+        } else {
+            Button("Choose \(title)…") { choose(file, projector: key == \.projector, message: message) }
+        }
+    }
+
+    private func choose(_ file: Binding<String?>, directory: Bool = false, projector: Bool = false, message: String) {
         let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
+        panel.canChooseFiles = !directory
+        panel.canChooseDirectories = directory
+        if projector {
+            panel.allowedContentTypes = UTType(filenameExtension: "gguf").map { [$0] } ?? []
+        }
+        if let path = file.wrappedValue {
+            panel.directoryURL = URL(filePath: path).deletingLastPathComponent()
+        } else if model.local {
+            let url = URL(filePath: model.id)
+            panel.directoryURL = model.id.hasSuffix(".gguf") ? url.deletingLastPathComponent() : url
+        }
         panel.prompt = String(localized: "Choose")
-        panel.message = String(localized: "Choose the folder of a DFlash2 draft for this model.")
+        panel.message = message
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        state.modelFiles[model.id, default: AppState.ModelFiles()].draft = url.path
+        file.wrappedValue = url.path
     }
 }
 
@@ -1068,24 +1116,65 @@ private struct CopyModelID: View {
     }
 }
 
-/// Downloads any model `splash serve --model` takes.
-private struct CustomModelSheet: View {
+/// What the download sheet asks for: a model, or a part of one, bound to the model whose menu
+/// asked, whichever model is picked.
+enum DownloadTarget: Hashable, Identifiable {
+    case model
+    case component(ModelComponent, model: String)
+
+    var id: Self { self }
+}
+
+/// A model may specify a variant after the colon, a LoRA a folder within its repository.
+private func repository(_ input: String, acceptingSuffix: (Substring) -> Bool) -> String? {
+    let text = String(input.trimmingCharacters(in: .whitespaces).trimmingPrefix("https://huggingface.co/"))
+    let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+    guard let id = parts.first,
+          id.wholeMatch(of: /[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?\/[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9_])?/) != nil,
+          !id.contains(".."), !id.contains("--"), !id.hasSuffix(".git") else { return nil }
+    if let suffix = parts.dropFirst().first, !acceptingSuffix(suffix) { return nil }
+    return text
+}
+
+extension ModelComponent {
+    nonisolated func repositoryID(_ input: String) -> String? {
+        repository(input) { folder in
+            // Match the installer's relative path rules, including empty and whitespace-only parts.
+            let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\\:*?[]"))
+            return self == .lora && folder.rangeOfCharacter(from: forbidden) == nil &&
+                folder.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+                    $0 != "." && $0 != ".." && !$0.allSatisfy(\.isWhitespace)
+                }
+        }
+    }
+}
+
+private struct DownloadSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
-    @State private var model = ""
+    let target: DownloadTarget
+    @State private var input = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         Form {
             Section {
-                TextField("Model", text: $model, prompt: Text("owner/model or owner/model:variant"))
+                TextField(target == .model ? String(localized: "Model") : String(localized: "Repository"), text: $input, prompt: Text(prompt))
                     .monospaced()
                     .focused($focused)
                     .onSubmit(download)
             } header: {
-                Text("Download Another Model").font(.appHeadline)
+                switch target {
+                case .model: Text("Download Another Model").font(.appHeadline)
+                case .component(let kind, _): Text("Download \(kind.title)").font(.appHeadline)
+                }
             } footer: {
-                Text("Any Hugging Face model Splash runs, such as unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M.")
+                switch target {
+                case .model:
+                    Text("Any Hugging Face model Splash runs, such as unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M.")
+                case .component(_, let model):
+                    Text("Takes effect the next time \(state.displayName(of: model)) starts.")
+                }
             }
         }
         .formStyle(.grouped)
@@ -1099,19 +1188,32 @@ private struct CustomModelSheet: View {
         }
     }
 
-    /// The model typed or pasted, its Hugging Face address too, if `splash serve --model` takes it
-    /// (`serve_options.parse_model_id`'s rules).
+    private var prompt: String {
+        switch target {
+        case .model: String(localized: "owner/model or owner/model:variant")
+        case .component(.draft, _): String(localized: "owner/name")
+        case .component(.lora, _): String(localized: "owner/name or owner/name:de/peft")
+        }
+    }
+
     private var id: String? {
-        let text = model.trimmingCharacters(in: .whitespaces).trimmingPrefix("https://huggingface.co/")
-        guard let match = text.wholeMatch(of: /([A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?\/[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9_])?)(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?/),
-              !text.contains(".."), !match.1.contains("--"), !match.1.hasSuffix(".git")
-        else { return nil }
-        return String(text)
+        guard state.ready, !state.installer.running else { return nil }
+        switch target {
+        case .model:
+            return repository(input) { variant in
+                !variant.contains("..") && variant.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,63}/) != nil
+            }
+        case .component(let kind, let model):
+            return state.isInstalled(model) ? kind.repositoryID(input) : nil
+        }
     }
 
     private func download() {
         guard let id else { return }
-        state.download(id)
+        switch target {
+        case .model: state.download(id)
+        case .component(let kind, let model): state.downloadComponent(kind, repo: id, for: model)
+        }
         dismiss()
     }
 }

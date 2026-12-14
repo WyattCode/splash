@@ -27,11 +27,11 @@ struct SidebarTests {
         let family = ServeSettingsTests.moe
         var settings = ServeSettings(values: [:])
         #expect(LaunchOptions.summary(settings, for: family)
-                == "Context length Auto · Memory limit Auto · Concurrency limit 4")
+                == "Context length Auto · Memory limit Auto · Max concurrent requests 4")
         settings["--max-memory"] = "32G"
         settings["--max-concurrent-requests"] = "8"
         #expect(LaunchOptions.summary(settings, for: family)
-                == "Context length Auto · Memory limit 32 GB · Concurrency limit 8")
+                == "Context length Auto · Memory limit 32 GB · Max concurrent requests 8")
     }
 
     /// A value the model refuses is not what it starts on, so the closed card doesn't say it.

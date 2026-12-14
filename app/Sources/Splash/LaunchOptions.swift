@@ -2,14 +2,15 @@ import SwiftUI
 
 /// How a model starts: the `splash serve` options of `LaunchOption.all` the model picked can use,
 /// in one card, closed to one row that says the main ones' values; opened, the main ones first and
-/// the others under Advanced, which opens them below it in the same card, each part under a band of
-/// its own. Each is on Auto or the server's own default until
-/// changed; a change applies the next time a model starts.
+/// the others under Advanced, a short list of groups below them in the same card. Which groups are
+/// open belongs to this screen, not to the model's settings. Each option is on Auto or the server's
+/// own default until changed; a change applies the next time a model starts.
 struct LaunchOptions: View {
     @Environment(AppState.self) private var state
     @State var advanced = false
-    /// The Advanced row, which opening it scrolls to the top, the options under it in view, and
-    /// closing it leaves where it is.
+    @State var expanded: Set<LaunchOption.Section> = []
+    @State var more = false
+    /// One unfolding at a time, including the groups and More sampling options.
     @State var row = ScrollTarget()
 
     var body: some View {
@@ -18,6 +19,7 @@ struct LaunchOptions: View {
         let open = state.showsLaunchOptions || advanced
         // What the model running pays in context for answering more requests at once than four.
         let cost = state.server.phase == .ready ? state.server.lanesCost : nil
+        let groups = Self.groups(for: family, settings: state.options)
         GroupedSection {
             DisclosureRow(title: LaunchOption.Section.main.title, open: Binding(get: { open }, set: { shows in
                 state.showsLaunchOptions = shows
@@ -40,35 +42,32 @@ struct LaunchOptions: View {
             }
             if open {
                 Fold {
-                    DisclosureRow(title: String(localized: "Advanced"), open: $advanced)
+                    DisclosureRow(title: String(localized: "Advanced"), open: row.disclosure($advanced) { row.view },
+                                  count: groups.reduce(0) { $0 + $1.count })
                         .background(ViewAnchor { row.view = $0 })
-                        .onChange(of: advanced) { if advanced { row.scrollToTop() } else { row.stop() } }
                     if advanced {
                         Fold {
-                            ForEach(LaunchOption.Section.allCases.dropFirst(), id: \.self) { section in
-                                let options = Self.options(section, for: family)
-                                if !options.isEmpty {
-                                    // A band across the card, as a list groups its rows, so that each part
-                                    // reads as one.
-                                    Text(section.title)
-                                        .font(.appSubheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, zoomed(10))
-                                        .padding(.vertical, zoomed(6))
-                                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: zoomed(6)))
-                                    ForEach(options) { option in
-                                        if option.flag == "--sampling-default" {
-                                            SamplingRows(family: family)
-                                        } else {
-                                            OptionRow(option: option, family: family)
+                            ForEach(groups) { group in
+                                let section = group.id
+                                let open = Binding(get: { expanded.contains(section) }, set: { show in
+                                    if show { expanded.insert(section) } else { expanded.remove(section) }
+                                })
+                                OptionDisclosure(title: section.title, open: open, hint: group.preview, count: group.count, scroll: row)
+                                    .padding(.leading, zoomed(14))
+                                if open.wrappedValue {
+                                    Fold {
+                                        ForEach(group.options) { option in
+                                            if option.flag == "--sampling-default" {
+                                                SamplingRows(family: family, more: $more, scroll: row)
+                                            } else {
+                                                OptionRow(option: option, family: family).padding(.leading, zoomed(42))
+                                            }
                                         }
                                     }
-                                    // The server running says when the cache its options asked for is off:
-                                    // the options show what they ask for, whatever the server made of it.
-                                    if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
-                                        CacheOffNote(reason: off)
-                                    }
+                                }
+                                // A disabled disk cache matters even with its controls collapsed.
+                                if section == .cache, state.server.phase == .ready, let off = state.server.cacheOff {
+                                    CacheOffNote(reason: off).padding(.leading, zoomed(42))
                                 }
                             }
                         }
@@ -134,11 +133,65 @@ struct LaunchOptions: View {
     nonisolated static func options(_ section: LaunchOption.Section, for family: ModelFamily) -> [LaunchOption] {
         LaunchOption.all.filter { $0.section == section && family.uses($0.flag) }
     }
+
+    struct OptionGroup: Identifiable {
+        let id: LaunchOption.Section
+        let options: [LaunchOption]
+        let count: Int
+
+        // Use terms that help locate a control without repeating the full row labels.
+        var preview: String? {
+            switch id {
+            case .main: nil
+            case .memory: options.contains { $0.flag == "--expert-memory" } ? String(localized: "KV cache · Experts") : String(localized: "KV cache")
+            case .cache: String(localized: "Size · Checkpoints")
+            case .inference: options.contains { $0.flag == "--loop-adapter" } ? String(localized: "Loop · Precision") : String(localized: "Precision · Repeatability")
+            case .network: String(localized: "Port · API key")
+            case .api: options.contains { $0.flag == "--default-reasoning-effort" } ? String(localized: "Thinking · Sampling") : String(localized: "Aliases · Sampling")
+            case .requests: String(localized: "Queue · Timeouts")
+            }
+        }
+    }
+
+    /// Count saved fields that Restore Defaults clears for this family. Sampling stores
+    /// several fields together. The API key lives separately and is never reset here.
+    nonisolated static func groups(for family: ModelFamily, settings: ServeSettings) -> [OptionGroup] {
+        LaunchOption.Section.allCases.dropFirst().compactMap { section in
+            let items = options(section, for: family)
+            guard !items.isEmpty else { return nil }
+            let count = items.reduce(0) { total, option in
+                guard let value = settings[option.flag] else { return total }
+                return total + (option.flag == "--sampling-default" ? Sampling.values(value).count : 1)
+            }
+            return OptionGroup(id: section, options: items, count: count)
+        }
+    }
+}
+
+/// Share one scroll animation across disclosures. A new click takes over immediately.
+private struct OptionDisclosure: View {
+    let title: String
+    @Binding var open: Bool
+    var hint: String?
+    let count: Int
+    let scroll: ScrollTarget
+    private final class Anchor { weak var view: NSView? }
+    @State private var anchor = Anchor()
+
+    var body: some View {
+        DisclosureRow(title: title, open: scroll.disclosure($open) { anchor.view }, hint: hint, count: count)
+            .fontWeight(.medium)
+            .frame(height: Grouped.line)
+            .accessibilityIdentifier("launch." + title)
+            .background(ViewAnchor { anchor.view = $0 })
+    }
 }
 
 extension EnvironmentValues {
     /// Whether the pointer is over the launch option's row the view is in (OptionRow).
     @Entry var optionRowHovered = false
+    /// Matches the group's count, including saved fields that are temporarily disabled.
+    @Entry var optionRowModified = false
     /// What the launch option of the row the view is in lacks to apply, while it doesn't
     /// (`LaunchOption.lacks`).
     @Entry var optionRowNeeds: String?
@@ -193,6 +246,7 @@ private struct OptionLabel: View {
     let title: String
     let help: String
     @Environment(\.optionRowHovered) private var hovered
+    @Environment(\.optionRowModified) private var modified
     @Environment(\.optionRowNeeds) private var needs
     @State private var shown = false
     @FocusState private var focused: Bool
@@ -201,6 +255,14 @@ private struct OptionLabel: View {
         let visible = hovered || shown || focused
         HStack(spacing: zoomed(4)) {
             Text(title)
+                .accessibilityLabel(modified ? String(localized: "\(title), modified") : title)
+            if modified {
+                Circle()
+                    .fill(.tint)
+                    .frame(width: zoomed(6), height: zoomed(6))
+                    .help("Restore Defaults clears this saved setting.")
+                    .accessibilityHidden(true)
+            }
             Button { shown.toggle() } label: {
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
             }
@@ -240,16 +302,21 @@ private struct OptionLabeled<Content: View>: View {
 }
 
 /// The sampling settings, a field each for what requests that set none get: temperature, top P and
-/// top K, whose empty fields show what the model picked uses, and the others under More sampling.
+/// top K, whose empty fields show what the model picked uses, and the others under More sampling options.
 private struct SamplingRows: View {
     let family: ModelFamily
-    @State private var more = false
+    @Binding var more: Bool
+    let scroll: ScrollTarget
+    @Environment(AppState.self) private var state
 
     var body: some View {
-        ForEach(Sampling.main) { row($0) }
-        DisclosureRow(title: String(localized: "More sampling"), open: $more)
+        let values = Sampling.values(state.options["--sampling-default"])
+        ForEach(Sampling.main) { row($0).padding(.leading, zoomed(42)) }
+        OptionDisclosure(title: String(localized: "More sampling options"), open: $more,
+                         count: Sampling.more.count { values[$0.name] != nil }, scroll: scroll)
+            .padding(.leading, zoomed(42))
         if more {
-            Fold { ForEach(Sampling.more) { row($0) } }
+            Fold { ForEach(Sampling.more) { row($0).padding(.leading, zoomed(56)) } }
         }
     }
 
@@ -315,6 +382,7 @@ private struct OptionRow: View {
             }
             .disabled(!applies)
             .environment(\.optionRowHovered, hovered)
+            .environment(\.optionRowModified, value.wrappedValue != nil)
             .environment(\.optionRowNeeds, option.lacks(state.options))
             .contentShape(.rect)
             .onHover { hovered = $0 }
@@ -425,6 +493,7 @@ private struct TextRow: View {
             .frame(maxWidth: zoomed(220))
         }
         .onAppear(perform: show)
+        .onDisappear { if focused { left() } }
         .onChange(of: text) { if let taken = taken(text) { value = taken } }
         // Changed elsewhere, as by Restore Defaults.
         .onChange(of: value) { if taken(text) != .some(value) { show() } }

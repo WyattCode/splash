@@ -8,8 +8,9 @@ enum Preference {
     static let model = "model"
     /// The model files on this Mac the user added, by path, which `splash serve` prepares.
     static let localModels = "localModels"
-    /// What model files on this Mac start with besides, by their path (`AppState.ModelFiles`).
+    /// Per-model file choices, keyed by path or installed model ID. Keep the original defaults key.
     static let localModelFiles = "localModelFiles"
+    static let components = "downloadedModelComponents"
     static let agentFolder = "agentFolder"
     /// Whether the sidebar and the chat list show.
     static let sidebar = "sidebar"
@@ -43,6 +44,14 @@ struct ServeSettings: Equatable {
     /// family's (`--draft-model`).
     var projector: String?
     var draft: String?
+    var lora: String?
+    /// A template overrides rendering at launch, for both local and downloaded models.
+    var chatTemplate: String?
+    /// Whether the model takes Weights (`--weights`), as one does whose 16-bit weights Auto loads
+    /// in 8 bits (`ModelFamily.weights`), which its start's settings say (`AppState.settings`):
+    /// what a start that ran out of this Mac's memory with them as stored can set
+    /// (`Server.problem`).
+    var takesWeights = false
 
     /// Whether the model starts without its vision, as Text only has it (`--language-only`), which
     /// `splash serve` refuses beside a vision projector.
@@ -59,8 +68,10 @@ struct ServeSettings: Equatable {
     var port: Int { values["--port"].flatMap(Int.init) ?? Self.defaultPort }
 
     /// The options UserDefaults keeps, of the flags the app offers and values they take; no key.
+    /// Finish thinking was a switch in earlier versions: one kept on is Always.
     static func current(_ defaults: UserDefaults) -> ServeSettings {
-        let kept = defaults.dictionary(forKey: Preference.launchOptions) as? [String: String] ?? [:]
+        var kept = defaults.dictionary(forKey: Preference.launchOptions) as? [String: String] ?? [:]
+        if kept["--strict-thinking"] == "true" { kept["--strict-thinking"] = "on" }
         return ServeSettings(values: kept.filter { flag, value in LaunchOption.all.contains { $0.flag == flag && $0.accepts(value) } })
     }
 
@@ -69,14 +80,26 @@ struct ServeSettings: Equatable {
         defaults.set(values, forKey: Preference.launchOptions)
     }
 
+    var localFiles: [String] {
+        (passedProjector.map { ["--mmproj", $0] } ?? []) + componentArguments
+    }
+
+    /// A Hub snapshot and a user-picked folder both reach the launcher as local paths.
+    private var componentArguments: [String] {
+        var files: [String] = []
+        if let draft { files += ["--draft-model", draft] }
+        if let lora { files += ["--lora", lora] }
+        return files
+    }
+
     /// What `splash serve` takes to serve `model`, a Hugging Face ID or the path of model files on
     /// this Mac, with these options.
     func serveArguments(model: String, localName: String? = Self.localName) -> [String] {
         let source = model.hasPrefix("/")
-            ? ["--model", Self.localID(model), "--model-dir", model] + (passedProjector.map { ["--mmproj", $0] } ?? [])
-                + (draft.map { ["--draft-model", $0] } ?? [])
-            : ["--model", model]
+            ? ["--model", Self.localID(model), "--model-dir", model] + localFiles
+            : ["--model", model] + componentArguments
         var arguments = ["serve"] + source + ["--port", String(port), "--offline"]
+        if let chatTemplate { arguments += ["--chat-template-file", chatTemplate] }
         for option in LaunchOption.all where option.flag != "--port" && option.applies(self) {
             arguments += option.arguments(values[option.flag])
         }
@@ -127,7 +150,15 @@ struct ServeSettings: Equatable {
     /// the family's own default (`ModelFamily.standard`), which a start need not pass.
     func usable(by family: ModelFamily) -> ServeSettings {
         ServeSettings(values: values.filter { family.takes($0.key, $0.value) && family.standard($0.key) != $0.value },
-                      apiKey: apiKey, projector: projector, draft: draft)
+                      apiKey: apiKey, projector: projector, draft: draft, lora: lora, chatTemplate: chatTemplate)
+    }
+
+    /// When a selection has no record, let serve prepare it unless the family can change
+    /// what we pass. Thinking also depends on the model’s own template.
+    func needsLocalPreparation(_ families: some Sequence<ModelFamily>) -> Bool {
+        let unknown = ModelFamily.unknown.weights(quantizable: nil)
+        return self[ModelFamily.effort] != nil || usable(by: unknown).values != values
+            || families.contains { usable(by: $0).values != values }
     }
 
     /// These options with the ones a model of `family` can use, those the card shows, back at their
@@ -163,21 +194,23 @@ struct ServeSettings: Equatable {
 /// A `splash serve` option the Server screen offers: its flag, its words, its part of the screen,
 /// and how its value is chosen. `all` holds every option `splash serve` takes but those the app
 /// sets itself (`--model`, `--model-dir`, `--offline`), those of one model rather than every
-/// start (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`, `--chat-template-file`)
+/// start (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`, `--lora`, `--chat-template-file`)
 /// and `--reasoning-effort` and `--ple-file-cache`, left to the command line. `--loop-adapter`
-/// takes the adapters of Looped-Qwen4-35B-A3B's repository, which only Qwen4-35B-A3B runs.
+/// takes the adapters of Looped-Qwen4-35B-A3B's repository, which only Qwen4-35B-A3B runs and a
+/// start fetches before the server starts offline (`Server`).
 struct LaunchOption: Identifiable, Sendable {
     enum Section: String, CaseIterable {
-        case main, memory, cache, network, api, requests
+        case main, memory, cache, inference, network, api, requests
 
         var title: String {
             switch self {
             case .main: String(localized: "Launch Options")
             case .memory: String(localized: "Memory")
             case .cache: String(localized: "SSD Cache")
+            case .inference: String(localized: "Inference")
             case .network: String(localized: "Network and Access")
-            case .api: "API"
-            case .requests: String(localized: "Requests")
+            case .api: String(localized: "API Settings")
+            case .requests: String(localized: "Request Handling")
             }
         }
     }
@@ -349,7 +382,8 @@ struct ModelFamily: Decodable, Equatable, Sendable {
     /// with; nil for a family not known, whose models take int8 and bf16.
     var kvFormats: [String]?
 
-    static let unknown = ModelFamily()
+    // Loop can trigger a download. Offer it only after identifying a compatible family.
+    static let unknown = ModelFamily(unusable: ["--loop-adapter"])
 
     enum CodingKeys: String, CodingKey {
         case formerDrafts = "former_drafts"
@@ -443,7 +477,7 @@ struct ModelFamily: Decodable, Equatable, Sendable {
 }
 
 extension LaunchOption {
-    static let all: [LaunchOption] = main + memory + cache + network + api + requests
+    static let all: [LaunchOption] = main + memory + cache + inference + network + api + requests
 
     private static let main: [LaunchOption] = [
         LaunchOption(
@@ -464,10 +498,15 @@ extension LaunchOption {
                                         parse: { Int($0.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? "\($0)G" : nil } },
                                         text: { String($0.dropLast()) }, title: { "\($0.dropLast()) GB" }))),
         LaunchOption(
-            flag: "--max-concurrent-requests", title: String(localized: "Concurrency limit"),
-            help: String(localized: "How many requests the model answers at the same time. More give many chats or agents more words a second together, each a little slower, and take memory, which can stream more of the model from the disk or leave less context: where it leaves less, the app says how much while the model runs."),
+            flag: "--max-concurrent-requests", title: String(localized: "Max concurrent requests"),
+            help: String(localized: "How many requests can run at once. Higher limits use more memory and can leave less room for context."),
             section: .main,
             kind: .choice(standard: "4", choices: [1, 2, 3, 5, 6, 7, 8].map { (String($0), String($0)) }, custom: nil)),
+        LaunchOption(
+            flag: "--gpu-share", title: String(localized: "Energy Mode"),
+            help: String(localized: "Balanced and Power Saver use less GPU time to save power, but replies take longer. Changes apply immediately."),
+            section: .main,
+            kind: .choice(standard: String(localized: "High Performance"), choices: GpuShare.presets, custom: nil)),
         LaunchOption(
             flag: "--idle-release", title: String(localized: "Free memory when idle"),
             help: String(localized: "An idle model frees its memory and loads again with the next message."),
@@ -479,14 +518,6 @@ extension LaunchOption {
             flag: "--language-only", title: String(localized: "Text only"),
             help: String(localized: "Leaves the model’s vision out: it loads less, and refuses images and PDFs."),
             section: .main, kind: .toggle(on: true)),
-        LaunchOption(
-            flag: "--loop-adapter", title: String(localized: "Loop"),
-            help: String(localized: "Runs the model’s middle layers two or three times a token with Looped-Qwen4-35B-A3B’s adapter, a 24 MB download: each answer comes about a quarter slower with two passes and about two fifths slower with three."),
-            section: .main,
-            kind: .choice(standard: String(localized: "Off"),
-                          choices: [("\(LaunchOption.loopedQwen4):mlx/default_t2", String(localized: "2 Passes")),
-                                    ("\(LaunchOption.loopedQwen4):mlx/default_t3", String(localized: "3 Passes"))],
-                          custom: nil)),
     ]
 
     /// The repository of the loop adapters the app offers (`--loop-adapter`).
@@ -503,12 +534,12 @@ extension LaunchOption {
             section: .memory,
             kind: .choice(standard: String(localized: "8-bit"), choices: [("bf16", String(localized: "16-bit")), ("nvfp4", String(localized: "4-bit"))], custom: nil)),
         LaunchOption(
-            flag: "--state-format", title: String(localized: "Recurrent state"),
-            help: String(localized: "How a hybrid model such as Qwen3.6 keeps the state of the requests it is running. 16-bit takes half the memory. Cached conversations keep the form Cached state sets."),
+            flag: "--state-format", title: String(localized: "Active state precision"),
+            help: String(localized: "Precision of recurrent states for requests in progress. Using 16 bits halves their memory use."),
             section: .memory, kind: .choice(standard: String(localized: "32-bit"), choices: [("bf16", String(localized: "16-bit"))], custom: nil)),
         LaunchOption(
-            flag: "--cached-states", title: String(localized: "Cached state"),
-            help: String(localized: "How a hybrid model such as Qwen3.6 keeps the state of each conversation it has cached, in memory and on the SSD. 8-bit takes the least room. Exact keeps the state as Recurrent state runs it, so a conversation goes on exactly where it left off, in up to 3.25 times the room."),
+            flag: "--cached-states", title: String(localized: "Cached state precision"),
+            help: String(localized: "Precision of recurrent states saved in memory and on the SSD. Exact preserves the active state’s precision and can use up to 3.25 times as much space as 8-bit."),
             section: .memory, kind: .choice(standard: String(localized: "8-bit"), choices: [("exact", String(localized: "Exact"))], custom: nil)),
         LaunchOption(
             flag: "--expert-memory", title: String(localized: "Expert cache"),
@@ -533,15 +564,15 @@ extension LaunchOption {
             kind: .choice(standard: String(localized: "Auto"), choices: [("0", String(localized: "Off")), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")],
                           custom: size(example: "48G"))),
         LaunchOption(
-            flag: "--max-cache-disk-writes", title: String(localized: "Writes a day"),
-            help: String(localized: "The most the SSD cache writes in a day, to spare the SSD."),
+            flag: "--max-cache-disk-writes", title: String(localized: "Daily write budget"),
+            help: String(localized: "How much this server can write to the SSD cache per day on average. The budget starts 25% full and refills continuously."),
             section: .cache,
             kind: .choice(standard: String(localized: "No Limit"), choices: [("100G", "100 GB"), ("200G", "200 GB"), ("500G", "500 GB")],
                           custom: size(example: "300G")),
             requires: [ssdCache]),
         LaunchOption(
-            flag: "--cache-history-spacing", title: String(localized: "Earlier turns"),
-            help: String(localized: "How far apart the SSD cache keeps points in a conversation’s earlier turns. A turn regenerated or edited there reads again from the nearest one, so closer points read less again and write more to the SSD."),
+            flag: "--cache-history-spacing", title: String(localized: "Checkpoint interval"),
+            help: String(localized: "Set the spacing between checkpoints in earlier turns. Shorter intervals can speed up edits but write more data to the SSD."),
             section: .cache,
             kind: .choice(standard: String(localized: "Every \(ContextLength.figure(HistorySpacing.standard)) tokens"),
                           choices: [HistorySpacing.floor, 16 * 1024].map {
@@ -553,13 +584,41 @@ extension LaunchOption {
             requires: [ssdCache]),
         LaunchOption(
             flag: "--persistent-cache", title: String(localized: "Keep after stopping"),
-            help: String(localized: "The next start of the model goes on from the prompts it kept."),
+            help: String(localized: "Keep the SSD cache when the model stops so the next session can reuse it."),
             section: .cache, kind: .toggle(on: true), requires: [ssdCache]),
         LaunchOption(
             flag: "--cache-dir", title: String(localized: "Folder"),
-            help: String(localized: "Where the SSD cache it keeps lives."),
+            help: String(localized: "Choose where to store the persistent SSD cache."),
             section: .cache, kind: .folder,
-            requires: [Requirement(String(localized: "Needs Keep after stopping on.")) { $0["--persistent-cache"] == "true" }, ssdCache]),
+            requires: [Requirement(String(localized: "Turn on “Keep after stopping”.")) { $0["--persistent-cache"] == "true" }, ssdCache]),
+    ]
+
+    private static let inference: [LaunchOption] = [
+        LaunchOption(
+            flag: "--loop-adapter", title: String(localized: "Loop"),
+            help: String(localized: "Run the middle layers of Qwen4 twice or three times per token. This slows replies and downloads a 24 MB adapter on first use."),
+            section: .inference,
+            kind: .choice(standard: String(localized: "Off"),
+                          choices: [("\(LaunchOption.loopedQwen4):mlx/default_t2", String(localized: "2 Passes")),
+                                    ("\(LaunchOption.loopedQwen4):mlx/default_t3", String(localized: "3 Passes"))],
+                          custom: nil)),
+        LaunchOption(
+            flag: "--verify-rows", title: String(localized: "Prefer repeatable output"),
+            help: String(localized: "Verify the full draft at each step. This can slow replies. Changes in cache or workload can still affect output."),
+            section: .inference, kind: .choice(standard: String(localized: "Off"), choices: [("all", String(localized: "On"))], custom: nil)),
+        LaunchOption(
+            flag: "--disable-ane", title: String(localized: "Neural Engine for long prompts"),
+            help: String(localized: "Reads long prompts faster on models that can use it."),
+            section: .inference, kind: .toggle(on: false)),
+        LaunchOption(
+            flag: "--recalibrate-ane", title: String(localized: "Recalibrate Neural Engine"),
+            help: String(localized: "Measures again at each start how much of a long prompt the Neural Engine reads, which makes the start longer. Turn it on if long prompts read slower than they should, start the model once, then turn it off."),
+            section: .inference, kind: .toggle(on: true),
+            requires: [Requirement(String(localized: "Turn on “Neural Engine for long prompts”.")) { $0["--disable-ane"] != "true" }]),
+        LaunchOption(
+            flag: "--activations", title: String(localized: "Activation precision"),
+            help: String(localized: "Auto uses 8-bit activations for some operations on M5 and newer Macs to improve speed. Choose 16-bit to avoid this loss of precision."),
+            section: .inference, kind: .choice(standard: String(localized: "Auto"), choices: [("auto", String(localized: "Auto")), ("bf16", String(localized: "16-bit"))], custom: nil)),
     ]
 
     private static let network: [LaunchOption] = [
@@ -577,14 +636,14 @@ extension LaunchOption {
             warning: { $0["--host"] != nil && $0.apiKey == nil
                 ? String(localized: "Any device on these networks can use the model. Set an API key to require one.") : nil }),
         LaunchOption(
-            flag: "--allowed-host", title: String(localized: "Host names"),
-            help: String(localized: "Names other than this Mac’s own .local name that clients reach it by, such as a DNS name."),
+            flag: "--allowed-host", title: String(localized: "Allowed hostnames"),
+            help: String(localized: "Additional hostnames clients can use to reach this Mac, such as a DNS name."),
             section: .network,
             kind: .text(Value(prompt: String(localized: "None"), message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
                         list: true)),
         LaunchOption(
-            flag: "--allowed-origin", title: String(localized: "Web origins"),
-            help: String(localized: "Origins whose pages may call the API from a browser, such as tauri://localhost; * for any."),
+            flag: "--allowed-origin", title: String(localized: "Allowed web origins"),
+            help: String(localized: "Web origins allowed to call the API from a browser, such as tauri://localhost."),
             section: .network,
             kind: .text(Value(prompt: String(localized: "None"), message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
                         list: true),
@@ -602,38 +661,39 @@ extension LaunchOption {
 
     private static let api: [LaunchOption] = [
         LaunchOption(
-            flag: "--default-reasoning-effort", title: String(localized: "Thinking"),
-            help: String(localized: "How much the model thinks for apps whose requests don’t say. The Chat asks for its own."),
+            flag: "--default-reasoning-effort", title: String(localized: "Default thinking level"),
+            help: String(localized: "Used when a request leaves the thinking level unspecified. Chat has its own setting."),
             section: .api,
             kind: .choice(standard: String(localized: "Model’s Default"),
                           choices: [("none", String(localized: "No Thinking")), ("minimal", String(localized: "Minimal")), ("low", String(localized: "Low")), ("medium", String(localized: "Medium")),
                                     ("high", String(localized: "High")), ("xhigh", String(localized: "Extra High")), ("max", String(localized: "Max"))], custom: nil)),
         LaunchOption(
-            flag: "--thinking-token-budget", title: String(localized: "Thinking tokens"),
-            help: String(localized: "The most a request that sets none thinks before its thinking closes."),
+            flag: "--thinking-token-budget", title: String(localized: "Thinking token limit"),
+            help: String(localized: "Limit how many tokens the model can spend thinking unless the request specifies its own limit."),
             section: .api,
             kind: .choice(standard: String(localized: "No Limit"), choices: [], custom: Value(prompt: "4096", message: String(localized: "Tokens, a whole number."),
                                                                           parse: whole))),
         LaunchOption(
-            flag: "--thinking-end-text", title: String(localized: "Thinking end text"),
-            help: String(localized: "What closes thinking where its budget runs out, such as a sentence that turns to the answer."),
+            flag: "--thinking-end-text", title: String(localized: "Thinking cutoff text"),
+            help: String(localized: "Text inserted at the thinking token limit. End with </think> and include no other special tokens."),
             section: .api,
             kind: .text(Value(prompt: String(localized: "Model’s Default"), message: "", parse: { $0.isEmpty ? nil : $0 }), list: false)),
         LaunchOption(
-            flag: "--strict-thinking", title: String(localized: "Finish thinking"),
-            help: String(localized: "The model can’t end a reply while it is still thinking. Some models stop mid-thought, which leaves a coding agent a reply of reasoning alone."),
-            section: .api, kind: .toggle(on: true)),
+            flag: "--strict-thinking", title: String(localized: "Prevent early stop during thinking"),
+            help: String(localized: "Ignore stop tokens during thinking. Choose “When Tools Are Available” to apply this only to requests that allow tool calls. Output limits still apply."),
+            section: .api,
+            kind: .choice(standard: String(localized: "Off"), choices: [("auto", String(localized: "When Tools Are Available")), ("on", String(localized: "Always"))], custom: nil)),
         LaunchOption(
-            flag: "--served-model-name", title: String(localized: "Served model names"),
-            help: String(localized: "More names requests may give the model, such as gpt-4o for an app that asks for it."),
+            flag: "--served-model-name", title: String(localized: "Model aliases"),
+            help: String(localized: "Additional names apps can use to request this model."),
             section: .api,
             kind: .text(Value(prompt: String(localized: "None"), message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
                         list: true)),
         LaunchOption(
-            flag: "--announce-served-name", title: String(localized: "Report served name"),
-            help: String(localized: "Replies and the model list give the first served model name rather than the model’s own."),
+            flag: "--announce-served-name", title: String(localized: "Return first alias"),
+            help: String(localized: "Use the first alias in API responses and list it first in the model list."),
             section: .api, kind: .toggle(on: true),
-            requires: [Requirement(String(localized: "Needs a served model name.")) { $0["--served-model-name"] != nil }]),
+            requires: [Requirement(String(localized: "Add a model alias first.")) { $0["--served-model-name"] != nil }]),
         LaunchOption(
             flag: "--sampling-default", title: String(localized: "Sampling defaults"),
             help: String(localized: "The sampling of requests that set none; the Server page shows a field for each setting (`Sampling`)."),
@@ -651,17 +711,17 @@ extension LaunchOption {
             kind: .choice(standard: String(localized: "None"), choices: [("5m", String(localized: "5 Minutes")), ("30m", String(localized: "30 Minutes")), ("1h", String(localized: "1 Hour"))],
                           custom: duration(message: String(localized: "Seconds, or with s, m or h, such as 10m.")))),
         LaunchOption(
-            flag: "--shutdown-timeout", title: String(localized: "Stop grace"),
-            help: String(localized: "How long a stop or a model switch lets answers being written finish; new and waiting requests are turned away meanwhile."),
+            flag: "--shutdown-timeout", title: String(localized: "Shutdown grace period"),
+            help: String(localized: "How long active requests have to finish when you stop or switch models. Waiting and new requests are rejected."),
             section: .requests,
-            kind: .choice(standard: String(localized: "5 Seconds"), choices: [("0", String(localized: "None")), ("10", String(localized: "10 Seconds")), ("15", String(localized: "15 Seconds"))],
+            kind: .choice(standard: String(localized: "5 Seconds"), choices: [("0", String(localized: "Stop Immediately")), ("10", String(localized: "10 Seconds")), ("15", String(localized: "15 Seconds"))],
                           custom: Value(prompt: "8", message: String(localized: "Seconds, 0 to 15."), parse: { text in
                               let value = text.trimmingCharacters(in: .whitespaces)
                               return Double(value).map { (0...15).contains($0) } == true ? value : nil
                           }))),
         LaunchOption(
-            flag: "--queue-size", title: String(localized: "Queue limit"),
-            help: String(localized: "Requests taken at once, running or waiting; more are turned away."),
+            flag: "--queue-size", title: String(localized: "Max total requests"),
+            help: String(localized: "Counts both running and waiting requests. Additional requests are rejected."),
             section: .requests,
             kind: .choice(standard: "32", choices: [], custom: Value(prompt: "64", message: String(localized: "A whole number."), parse: whole))),
         LaunchOption(
@@ -674,30 +734,13 @@ extension LaunchOption {
             section: .requests,
             kind: .choice(standard: "4,194,304", choices: [], custom: Value(prompt: "1048576", message: String(localized: "Pixels, 65,536 to 4,194,304."),
                                                                            parse: whole)),
-            requires: [Requirement(String(localized: "Needs the model’s vision (Text only off).")) { !$0.textOnly }]),
+            requires: [Requirement(String(localized: "Turn off “Text only” to enable vision.")) { !$0.textOnly }]),
         LaunchOption(
-            flag: "--decode-share", title: String(localized: "Decode share"),
-            help: String(localized: "Seconds of answering for each second spent reading a new prompt: more keeps answers flowing, less starts the new one sooner; 0 takes turns step by step."),
+            flag: "--decode-share", title: String(localized: "Decode-to-prefill time ratio"),
+            help: String(localized: "At 0.5, allow half a second of generation per second spent processing new prompts. Set to 0 to alternate one step at a time."),
             section: .requests,
             kind: .choice(standard: "0.5", choices: [], custom: Value(prompt: "1", message: String(localized: "A number, 0 or more."),
                                                                      parse: { Double($0).flatMap { $0 >= 0 ? String($0) : nil } }))),
-        LaunchOption(
-            flag: "--verify-rows", title: String(localized: "Repeatable answers"),
-            help: String(localized: "Greedy and seeded answers repeat when a request runs alone with the same prompts cached, at some cost in speed. A prompt sent again reads from the cache, so its answer can differ."),
-            section: .requests, kind: .choice(standard: String(localized: "Off"), choices: [("all", String(localized: "On"))], custom: nil)),
-        LaunchOption(
-            flag: "--disable-ane", title: String(localized: "Neural Engine for long prompts"),
-            help: String(localized: "Reads long prompts faster on models that can use it."),
-            section: .requests, kind: .toggle(on: false)),
-        LaunchOption(
-            flag: "--recalibrate-ane", title: String(localized: "Recalibrate Neural Engine"),
-            help: String(localized: "Measures again at each start how much of a long prompt the Neural Engine reads, which makes the start longer. Turn it on if long prompts read slower than they should, start the model once, then turn it off."),
-            section: .requests, kind: .toggle(on: true),
-            requires: [Requirement(String(localized: "Needs Neural Engine for long prompts on.")) { $0["--disable-ane"] != "true" }]),
-        LaunchOption(
-            flag: "--activations", title: String(localized: "Activations"),
-            help: String(localized: "Auto does some of the GPU’s math in 8 bits where M5 and later Macs run it faster, at a small cost in precision. 16-bit does none."),
-            section: .requests, kind: .choice(standard: String(localized: "Auto"), choices: [("auto", String(localized: "Auto")), ("bf16", String(localized: "16-bit"))], custom: nil)),
         LaunchOption(
             flag: "--allow-idle-sleep", title: String(localized: "Keep Mac awake while answering"),
             help: String(localized: "The Mac doesn’t sleep in the middle of an answer; the display still may."),
@@ -705,7 +748,7 @@ extension LaunchOption {
     ]
 
     /// What the options of the SSD cache need: the cache itself.
-    private static let ssdCache = Requirement(String(localized: "Needs the SSD cache (SSD Cache Size not Off).")) { $0["--max-cache-disk"] != "0" }
+    private static let ssdCache = Requirement(String(localized: "Turn on the SSD cache by choosing a size.")) { $0["--max-cache-disk"] != "0" }
 
     /// A size typed in, as `splash serve` takes one: bytes, or a number with K, M or G.
     private static func size(example: String) -> Value {
@@ -770,7 +813,7 @@ enum Sampling {
         Setting(name: "top_k", title: String(localized: "Top K"), help: String(localized: "Picks only among this many of the likeliest words; 0 sets no limit."),
                 neutral: "0", message: String(localized: "A whole number, 0 for no limit."), accepts: { $0 >= -1 && $0 == $0.rounded() }),
     ]
-    /// The others, under More sampling.
+    /// The others, under More sampling options.
     static let more = [
         Setting(name: "presence_penalty", title: String(localized: "Presence penalty"), help: String(localized: "Makes words already used less likely, however often they were."),
                 neutral: "0", message: String(localized: "A number from -2 to 2."), accepts: { -2...2 ~= $0 }),
@@ -803,7 +846,7 @@ enum Sampling {
     static func parse(_ setting: Setting, _ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespaces)
         guard let number = Double(text), number.isFinite, setting.accepts(number) else { return nil }
-        return setting.name == "top_k" ? String(Int(number)) : text
+        return setting.name == "top_k" ? Int(exactly: number).map(String.init) : text
     }
 
     /// What `setting`'s empty field shows for a model of `family`: the value its requests get, its
@@ -812,9 +855,17 @@ enum Sampling {
     static func placeholder(_ setting: Setting, _ family: ModelFamily) -> String {
         guard main.contains(where: { $0.name == setting.name }) else { return setting.neutral }
         guard let value = family.sampling?[setting.name] else { return String(localized: "Model’s Default") }
-        if setting.name == "top_k" { return value <= 0 ? String(localized: "Off") : String(Int(value)) }
-        return value == value.rounded() ? String(Int(value)) : String(value)
+        if setting.name == "top_k", value <= 0 { return String(localized: "Off") }
+        return Int(exactly: value).map(String.init) ?? String(value)
     }
+}
+
+/// How much of the time the model may keep the GPU busy, in percent (`--gpu-share`), which the
+/// model running takes at once (`Server.share`). High Performance uses 100 by default. The
+/// lowest preset matches LEAST_GPU_SHARE_PERCENT in the server.
+enum GpuShare {
+    static let least = 50
+    static let presets = [(value: "75", title: String(localized: "Balanced")), (value: String(least), title: String(localized: "Power Saver"))]
 }
 
 /// How far apart, in tokens, the SSD cache writes a conversation's earlier turns
