@@ -14,8 +14,9 @@ from dev.tools import package, package_app
 
 THIN_ARM64 = bytes.fromhex("cffaedfe0c000001")
 # The release key's public half, SPARKLE_PUBLIC_KEY, as generate_keys printed
-# it once (docs/package.md, Updates).
-RELEASE_KEY = "QAOqAR9iWlOPmkqq0XgbaAPjP8Y/X0lJwfd+W4a9kSc="
+# it once (docs/package.md, Updates): the Chinese edition's own, not the
+# upstream's.
+RELEASE_KEY = "HFq8F2kVzTnvN1Aq0qNaq0CL9yD2oh7KAGxq6wqMv0g="
 SPARKLE = "APP/Contents/Frameworks/Sparkle.framework"
 
 
@@ -98,7 +99,7 @@ class PackageAppTests(unittest.TestCase):
                 "NSHighResolutionCapable": True,
                 "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
                 "NSHumanReadableCopyright": "Copyright © Inco AI",
-                "SUFeedURL": "https://github.com/incoai/splash/releases/latest/"
+                "SUFeedURL": "https://github.com/WyattCode/splash/releases/latest/"
                 "download/appcast.xml",
             },
         )
@@ -174,6 +175,13 @@ class PackageAppTests(unittest.TestCase):
         # start with any other.
         if RELEASE_KEY:
             self.assertEqual(len(base64.b64decode(RELEASE_KEY, validate=True)), 32)
+
+    def test_the_app_updates_from_this_editions_releases_not_the_upstreams(self):
+        # The upstream's appcast would offer its English build over this one,
+        # signed with a key this edition does not hold.
+        self.assertTrue(package_app.APPCAST_URL.startswith("https://github.com/WyattCode/splash/"))
+        self.assertNotIn("incoai", package_app.APPCAST_URL)
+        self.assertNotIn("incoai", package_app.RELEASES)
 
     def test_mach_o_files_are_found_by_content_not_by_name(self):
         with tempfile.TemporaryDirectory() as temporary:

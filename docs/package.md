@@ -287,8 +287,9 @@ logs and sends the model, stays English.
 
 The app updates itself with [Sparkle](https://sparkle-project.org), the
 release `app/Package.swift` pins. It checks the appcast of the latest GitHub
-release, `https://github.com/incoai/splash/releases/latest/download/appcast.xml`
-(`APPCAST_URL` in `dev/tools/package_app.py`), a URL every app shipped keeps,
+release, `https://github.com/WyattCode/splash/releases/latest/download/appcast.xml`
+(`APPCAST_URL` in `dev/tools/package_app.py`; the Chinese edition's, where the
+upstream's is `incoai/splash`), a URL every app shipped keeps,
 and opens a disk image it downloads only once it has checked who signed it:
 the release key, an EdDSA key whose public half is `SPARKLE_PUBLIC_KEY` there,
 or, to replace a lost release key, the app's Developer ID. An app built while
@@ -298,6 +299,24 @@ quitting the app, which stops what runs first, without asking.
 `package_app.py` puts `Sparkle.framework` in `Contents/Frameworks` without its
 XPC services, which only a sandboxed app needs, and signs its installer, its
 progress app and the framework before the app.
+
+In the Chinese edition the release key is its own, not the upstream's, whose
+private half is not held here: `SPARKLE_PUBLIC_KEY` is the public half of the
+key in the publishing Mac's login keychain, account `ai.inco.splash`. Back it up
+offline with the second command below; with it lost, the apps shipped with its
+public half update no more, and Developer ID cannot replace it, as these builds
+are signed ad hoc. An edition release is made by hand, as the earlier ones were:
+`make dmg RELEASE_VERSION=<version>`, then
+
+```sh
+.venv/bin/python -m dev.tools.appcast dist/Splash-<version>.dmg NOTES.md <version>
+```
+
+which signs the disk image with that key, checks the appcast and writes
+`dist/appcast.xml`, to upload to the release beside the disk image. The apps
+check the latest release, so a release without `appcast.xml` leaves them with
+nothing to update to. Apps built before this edition had its own key still check
+the upstream's appcast, and are updated by installing a newer disk image once.
 
 The release key is made once, on the Mac that publishes releases, with the
 tools `swift build` unpacks into `app/.build/artifacts/sparkle/Sparkle/bin`:

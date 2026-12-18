@@ -16,17 +16,21 @@ sys.path.insert(0, str(ROOT))
 from dev.tools import package  # noqa: E402
 
 BUNDLE_ID = "ai.inco.splash"
-# Where Splash is released: each release carries the app's disk image and the
-# appcast that offers it (docs/package.md, Updates).
-RELEASES = f"https://github.com/{package.REPOSITORY}/releases"
+# Where this edition is released: each release carries the app's disk image and
+# the appcast that offers it (docs/package.md, Updates). The Chinese edition
+# updates from its own releases, not the upstream's, whose appcast would offer
+# the English build over it.
+UPDATE_REPOSITORY = "WyattCode/splash"
+RELEASES = f"https://github.com/{UPDATE_REPOSITORY}/releases"
 # The appcast the app checks for updates, the latest release's. Every app
 # shipped keeps this URL, so it never changes.
 APPCAST_URL = f"{RELEASES}/latest/download/appcast.xml"
 # The release key's public half, as Sparkle's generate_keys prints it
 # (docs/package.md, Updates): the app takes an update whose disk image the
-# private half signed or, to replace a lost key, one signed with the app's
-# Developer ID. Without it, the app checks for no update.
-SPARKLE_PUBLIC_KEY = "QAOqAR9iWlOPmkqq0XgbaAPjP8Y/X0lJwfd+W4a9kSc="
+# private half signed. This edition's own key, kept in the publishing Mac's
+# login keychain under the account ai.inco.splash; the upstream's key is not
+# held here. Without it, the app checks for no update.
+SPARKLE_PUBLIC_KEY = "HFq8F2kVzTnvN1Aq0qNaq0CL9yD2oh7KAGxq6wqMv0g="
 # The code Sparkle.framework holds besides its library, which installs an
 # update: the installer and the app that shows its progress.
 SPARKLE_HELPERS = ("Versions/B/Autoupdate", "Versions/B/Updater.app")

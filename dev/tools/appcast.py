@@ -2,11 +2,16 @@
 offers the release's disk image as the update, with the release notes, signed
 with the release key."""
 
+import argparse
 import base64
 import os
+import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -103,3 +108,73 @@ def check(appcast, image, version, macos_min, build, previous):
             f"{image.name} is not signed with the release key whose public half "
             "is SPARKLE_PUBLIC_KEY in dev/tools/package_app.py"
         ) from None
+
+
+def image_info(image):
+    """The Info.plist of the app in the disk image, read with the image mounted
+    read-only and unmounted again."""
+    with tempfile.TemporaryDirectory(prefix=".appcast-mount-") as mountpoint:
+        subprocess.run(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify"]
+            + ["-mountpoint", mountpoint, str(image)],
+            check=True,
+            capture_output=True,
+        )
+        try:
+            with (Path(mountpoint) / "Splash.app/Contents/Info.plist").open("rb") as stream:
+                return plistlib.load(stream)
+        finally:
+            subprocess.run(["hdiutil", "detach", "-force", mountpoint], capture_output=True)
+
+
+def published_build():
+    """The build the latest release's appcast offers, which the next release's
+    must exceed, as `("the latest release", build)` for `check`, or None where
+    no release carries an appcast yet."""
+    try:
+        with urllib.request.urlopen(package_app.APPCAST_URL, timeout=30) as feed:
+            items = ElementTree.fromstring(feed.read()).findall("channel/item")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    builds = [int(item.findtext(f"{SPARKLE}version")) for item in items]
+    return ("the latest release", str(max(builds))) if builds else None
+
+
+def main(argv=None):
+    """Write the appcast of the disk image IMAGE of release VERSION, with the
+    release notes NOTES, a Markdown file, beside it, and check it: the versions
+    it offers are read from the app in the image, which must hold this
+    edition's public key, and its build must be above the one the latest
+    release offers. Nothing is uploaded."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("notes", type=Path)
+    parser.add_argument("version")
+    parser.add_argument("--key-file", type=Path, help="the private key, not the keychain's")
+    parser.add_argument("--output", type=Path, help="default: appcast.xml beside the image")
+    args = parser.parse_args(argv)
+    info = image_info(args.image)
+    if info.get("SUPublicEDKey") != package_app.SPARKLE_PUBLIC_KEY:
+        sys.exit(f"{args.image.name} holds the key {info.get('SUPublicEDKey')}, not SPARKLE_PUBLIC_KEY")
+    if info.get("SUFeedURL") != package_app.APPCAST_URL:
+        sys.exit(f"{args.image.name} checks {info.get('SUFeedURL')}, not {package_app.APPCAST_URL}")
+    if not args.key_file and not keychain_holds_key():
+        sys.exit(f"no release key in the login keychain for the account {ACCOUNT}")
+    feed = generate(args.image, args.notes, args.version, args.key_file)
+    check(
+        feed,
+        args.image,
+        args.version,
+        info["LSMinimumSystemVersion"],
+        info["CFBundleVersion"],
+        published_build(),
+    )
+    output = args.output or args.image.with_name("appcast.xml")
+    output.write_bytes(feed)
+    print(f"Wrote {output}: offers {args.image.name}, build {info['CFBundleVersion']}.")
+
+
+if __name__ == "__main__":
+    main()
