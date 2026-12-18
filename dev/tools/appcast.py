@@ -131,8 +131,11 @@ def published_build():
     """The build the latest release's appcast offers, which the next release's
     must exceed, as `("the latest release", build)` for `check`, or None where
     no release carries an appcast yet."""
+    # With an Accept header, as the apps send, as GitHub's edge may answer a
+    # request without one from a cache of the release before.
+    request = urllib.request.Request(package_app.APPCAST_URL, headers={"Accept": "*/*"})
     try:
-        with urllib.request.urlopen(package_app.APPCAST_URL, timeout=30) as feed:
+        with urllib.request.urlopen(request, timeout=30) as feed:
             items = ElementTree.fromstring(feed.read()).findall("channel/item")
     except urllib.error.HTTPError as error:
         if error.code == 404:
