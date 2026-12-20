@@ -42,6 +42,10 @@ struct LaunchOptions: View {
             if let cost {
                 LanesCostNote(cost: cost)
             }
+            // How many requests the model running's memory runs at once, where fewer than its limit.
+            if state.server.phase == .ready, let concurrency = state.server.concurrency {
+                ConcurrencyNote(concurrency: concurrency)
+            }
             if open {
                 Fold {
                     DisclosureRow(title: String(localized: "Advanced"), open: row.disclosure($advanced) { row.view },
@@ -228,6 +232,29 @@ private struct LanesCostNote: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// How many requests the server running's memory runs at once at typical contexts, where that is
+/// fewer than its concurrency limit: the most to set for the model on this Mac.
+private struct ConcurrencyNote: View {
+    let concurrency: Server.Concurrency
+
+    var body: some View {
+        // A report names a context wherever it names any (`Server.report`); one that names none has
+        // nothing to say.
+        if let first = concurrency.typical.first {
+            let tokens = first.context / 1024
+            let held = [first.requests == 1 ? String(localized: "1 request of \(tokens)K tokens at once")
+                                             : String(localized: "\(first.requests) requests of \(tokens)K tokens at once")]
+                + concurrency.typical.dropFirst().map { String(localized: "\($0.requests) of \($0.context / 1024)K") }
+            Label("This Mac’s memory holds \(held.formatted(.list(type: .and))), of the \(concurrency.lanes) requests the model running may answer; more wait for memory.",
+                  systemImage: "info.circle")
+                .font(.appCallout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

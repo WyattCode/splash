@@ -57,11 +57,13 @@ struct MainView: View {
                             .help("Add Model from This Mac…")
                             .disabled(!state.ready)
                         }
+                        // "Another" only beside the suggested models.
+                        let download = state.catalog.suggestsForThisMac ? String(localized: "Download Another Model…") : String(localized: "Download a Model…")
                         ToolbarItem {
                             Button { state.downloadSheet = .model } label: {
-                                Label("Download Another Model…", systemImage: "arrow.down.circle")
+                                Label(download, systemImage: "arrow.down.circle")
                             }
-                            .help("Download Another Model…")
+                            .help(download)
                             .disabled(state.installer.running || !state.ready)
                         }
                     }

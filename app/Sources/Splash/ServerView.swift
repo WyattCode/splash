@@ -161,7 +161,7 @@ private struct ServerSections: View {
                     }
                     if downloadRow { DownloadRow() }
                 } header: {
-                    if first { welcome }
+                    if first && state.findingCachedModels { findingModels }
                 }
             }
             if !first {
@@ -176,8 +176,8 @@ private struct ServerSections: View {
                 LaunchOptions(advanced: advanced, expanded: advanced ? Set(LaunchOption.Section.allCases) : [])
             }
             Suggestions(variants: available, best: suggestions.first, first: first)
-            if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
-                Text("The suggested models need a Mac with at least \(minimum) GB of memory; this one has \(Catalog.memory) GB.")
+            if !state.catalog.suggestsForThisMac, let minimum = state.catalog.minimumMemory {
+                Text("The models Splash suggests need at least \(minimum) GB of memory, and this Mac has \(Catalog.memory) GB. A smaller model may still run here: download one by its Hugging Face ID, or add model files from this Mac.")
                     .font(.appSubheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Grouped.inset)
@@ -208,26 +208,15 @@ private struct ServerSections: View {
         var family: ModelFamily
     }
 
-    /// The screen's heading before a model is on this Mac, while the ones other tools left are
-    /// looked for and after.
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: zoomed(4)) {
-            Text("Welcome to Splash")
-                .font(.appTitle.weight(.semibold))
-                .foregroundStyle(.primary)
-            if state.findingCachedModels {
-                HStack(spacing: zoomed(6)) {
-                    ProgressView().controlSize(.small)
-                    Text("Looking for models already on this Mac…")
-                }
-                .font(.appBody)
-                .foregroundStyle(.secondary)
-            } else {
-                Text("Splash runs AI models privately on this Mac. Download one to get started.")
-                    .font(.appBody)
-                    .foregroundStyle(.secondary)
-            }
+    /// While the first run looks for the models other tools left on this Mac, before it lists what
+    /// to download.
+    private var findingModels: some View {
+        HStack(spacing: zoomed(6)) {
+            ProgressView().controlSize(.small)
+            Text("Looking for models already on this Mac…")
         }
+        .font(.appBody)
+        .foregroundStyle(.secondary)
         .textCase(nil)
         .padding(.top, zoomed(12))
         .padding(.bottom, zoomed(16))
@@ -1165,7 +1154,9 @@ private struct DownloadSheet: View {
                     .onSubmit(download)
             } header: {
                 switch target {
-                case .model: Text("Download Another Model").font(.appHeadline)
+                case .model:
+                    Text(state.catalog.suggestsForThisMac ? String(localized: "Download Another Model") : String(localized: "Download a Model"))
+                        .font(.appHeadline)
                 // A title each: Chinese sets a space before "LoRA" and none before its own words.
                 case .component(.draft, _): Text("Download Draft Model").font(.appHeadline)
                 case .component(.lora, _): Text("Download LoRA Adapter").font(.appHeadline)

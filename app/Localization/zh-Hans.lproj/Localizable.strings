@@ -252,17 +252,17 @@
 "Remove from List" = "从列表中移除";
 
 /* Models on this Mac and downloads */
-"Welcome to Splash" = "欢迎使用 Splash";
 "Looking for models already on this Mac…" = "正在查找这台 Mac 上已有的模型…";
-"Splash runs AI models privately on this Mac. Download one to get started." = "Splash 在这台 Mac 上私密地运行 AI 模型。下载一个即可开始。";
 "Models on This Mac" = "这台 Mac 上的模型";
 "Available to Download" = "可下载";
 "Recommended" = "推荐";
-"The suggested models need a Mac with at least %lld GB of memory; this one has %lld GB." = "推荐的模型需要至少 %1$lld GB 内存的 Mac；这台为 %2$lld GB。";
+"The models Splash suggests need at least %lld GB of memory, and this Mac has %lld GB. A smaller model may still run here: download one by its Hugging Face ID, or add model files from this Mac." = "Splash 推荐的模型至少需要 %1$lld GB 内存，这台 Mac 为 %2$lld GB。较小的模型仍可能在这里运行：可按 Hugging Face ID 下载，或添加这台 Mac 上的模型文件。";
 "Download" = "下载";
 "Download Again" = "重新下载";
 "Download Another Model" = "下载其他模型";
 "Download Another Model…" = "下载其他模型…";
+"Download a Model" = "下载模型";
+"Download a Model…" = "下载模型…";
 "Any Hugging Face model Splash runs, such as unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M." = "任何 Splash 能运行的 Hugging Face 模型，例如 unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M。";
 "owner/model or owner/model:variant" = "所有者/模型 或 所有者/模型:版本";
 "One at a time: %@" = "一次只能处理一项：%@";
@@ -374,6 +374,10 @@
 "SSD Cache" = "SSD 缓存";
 "Network and Access" = "网络与访问";
 "The model running answers %lld requests at once, which leaves %@ of context; 4 would leave %@." = "运行中的模型同时处理 %1$lld 个请求，每个可用上下文为 %2$@；设为 4 则为 %3$@。";
+"1 request of %lldK tokens at once" = "1 个 %lldK 词元的请求";
+"%lld requests of %lldK tokens at once" = "%1$lld 个 %2$lldK 词元的请求";
+"%lld of %lldK" = "%1$lld 个 %2$lldK 词元的请求";
+"This Mac’s memory holds %@, of the %lld requests the model running may answer; more wait for memory." = "这台 Mac 的内存可同时容纳 %1$@；运行中的模型最多可应答 %2$lld 个请求，超出的会等待内存。";
 "The model running has the SSD cache off: %@." = "运行中的模型关闭了 SSD 缓存：%@。";
 "Context length" = "上下文长度";
 "How much of a conversation the model keeps in mind. Auto fits it to this Mac’s memory." = "模型能记住多长的对话。“自动”会按这台 Mac 的内存来定。";
@@ -448,6 +452,9 @@
 "15 Seconds" = "15 秒";
 "Seconds, 0 to 15." = "秒数，0 到 15。";
 "A whole number." = "整数。";
+"A whole number, 1 to %lld." = "整数，1 到 %lld。";
+"A whole number; the server raises one below Max concurrent requests to them. Auto is twice those, at least %lld." = "整数；低于“并发请求上限”的值，服务器会提高到该上限。自动取该上限的两倍，至少 %lld。";
+"Milliseconds, 1 to %@." = "毫秒，1 到 %@。";
 "Request size" = "请求大小上限";
 "The largest request body, images and PDFs included." = "请求体的最大大小，包括图片和 PDF。";
 "Image pixels" = "图片像素上限";
@@ -561,12 +568,14 @@
 "Loop · Precision" = "循环层 · 精度";
 "Max concurrent requests" = "并发请求上限";
 "Max total requests" = "请求总数上限";
+"Prompt step time" = "提示步时长";
+"How long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take. Their output pauses for about one of each, longer on a slow model or deep in a long conversation, where the smallest prompt step takes more: 512 tokens, or the Neural Engine’s smallest step where that is larger. Lower keeps output smoother, slows long prompts and generates fewer tokens a step beside them." = "其他回答正在生成时，新提示每一步所用的时间，也是它们之间每个生成步骤最长可用的时间。这些回答的输出会各停顿约一步，模型较慢或对话很长时停顿更久，因为那时最小的提示步更大：512 个词元，或神经网络引擎的最小步（取较大者）。调低可让输出更流畅，但会让长提示变慢，且它们旁边每步生成的词元更少。";
 "Model aliases" = "模型别名";
 "More sampling options" = "更多采样设置";
 "Port %@ is in use by another app. Quit that app, or choose another port in Launch Options › Advanced › Network and Access." = "端口 %@ 被其他应用占用。请退出该应用，或在“启动选项”›“高级”›“网络与访问”中换一个端口。";
 "Port · API key" = "端口 · API 密钥";
 "Power Saver" = "省电";
-"Precision of recurrent states for requests in progress. Using 16 bits halves their memory use." = "进行中请求的循环状态精度。使用 16 位可让内存占用减半。";
+"Precision of recurrent states for requests in progress. Using 16 bits halves their memory use, so more requests can run at once." = "进行中请求的循环状态精度。使用 16 位可让内存占用减半，因此可同时处理更多请求。";
 "Precision of recurrent states saved in memory and on the SSD. Exact preserves the active state’s precision and can use up to 3.25 times as much space as 8-bit." = "保存在内存和 SSD 中的循环状态精度。“原样”保留运行中状态的精度，占用空间最多为 8 位的 3.25 倍。";
 "Precision · Repeatability" = "精度 · 可复现";
 "Prefer repeatable output" = "优先可复现输出";
