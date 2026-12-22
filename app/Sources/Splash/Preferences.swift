@@ -210,7 +210,7 @@ struct ServeSettings: Equatable {
 /// and how its value is chosen. `all` holds every option `splash serve` takes but those the app
 /// sets itself (`--model`, `--model-dir`, `--offline`), those of one model rather than every
 /// start (`--revision`, `--draft-model`, `--draft-revision`, `--mmproj`, `--lora`, `--chat-template-file`)
-/// and `--reasoning-effort` and `--ple-file-cache`, left to the command line. `--loop-adapter`
+/// and `--reasoning-effort`, left to the command line. `--loop-adapter`
 /// takes the adapters of Looped-Qwen4-35B-A3B's repository, which only Qwen4-35B-A3B runs and a
 /// start fetches before the server starts offline (`Server`).
 struct LaunchOption: Identifiable, Sendable {
@@ -313,12 +313,15 @@ struct LaunchOption: Identifiable, Sendable {
     /// What `splash serve` takes for `value`: the option, its value, or nothing.
     func arguments(_ value: String?) -> [String] {
         guard let value else { return [] }
+        let items: [String]
         switch kind {
         case .toggle: return value == "true" ? [flag] : []
-        case .text(_, list: true): return Self.items(value).flatMap { [flag, $0] }
-        case .choice, .text, .folder: return [flag, value]
+        case .text(_, list: true): items = Self.items(value)
+        case .choice, .text, .folder: items = [value]
         case .secret: return []
         }
+        // argparse reads a separate value starting with a dash as another option.
+        return items.flatMap { $0.hasPrefix("-") ? ["\(flag)=\($0)"] : [flag, $0] }
     }
 
     /// The choices its menu offers for a model of `family`: those its models take, but the one
@@ -400,8 +403,8 @@ struct ModelFamily: Decodable, Equatable, Sendable {
     /// with; nil for a family not known, whose models take int8 and bf16.
     var kvFormats: [String]?
 
-    // Loop can trigger a download. Offer it only after identifying a compatible family.
-    static let unknown = ModelFamily(unusable: ["--loop-adapter"])
+    // Offer the Loop download and file caches only after identifying a compatible family.
+    static let unknown = ModelFamily(unusable: ["--loop-adapter", "--expert-file-cache", "--ple-file-cache"])
 
     enum CodingKeys: String, CodingKey {
         case formerDrafts = "former_drafts"
@@ -509,7 +512,7 @@ extension LaunchOption {
                                         title: { Int($0).map(ContextLength.title) ?? $0 }))),
         LaunchOption(
             flag: "--max-memory", title: String(localized: "Memory limit"),
-            help: String(localized: "The most memory the model may use, to leave room for other apps. Auto gives it what this Mac can."),
+            help: String(localized: "Limits Metal memory for weights, the KV cache and computation. Auto sets a budget for this Mac. The server, media processing and macOS file caches can use additional memory."),
             section: .main,
             kind: .choice(standard: String(localized: "Auto"), choices: ServeSettings.memoryLimits(memory: Catalog.memory).map { ("\($0)G", "\($0) GB") },
                           custom: Value(prompt: "40", message: String(localized: "Gigabytes, a whole number. This Mac has \(Catalog.memory) GB."),
@@ -551,9 +554,11 @@ extension LaunchOption {
             section: .memory, kind: .choice(standard: String(localized: "Original"), choices: [("auto", String(localized: "Auto"))], custom: nil)),
         LaunchOption(
             flag: "--kv-format", title: String(localized: "KV cache"),
-            help: String(localized: "How the model keeps what it has read in memory. 16-bit takes twice the memory. 4-bit is for Qwen4-35B-A3B, which was trained with it, and takes a little over half."),
+            help: String(localized: "How the model keeps what it has read in memory. 16-bit takes twice the memory. Where available, 4-bit saves memory on long conversations. Muse Glimmer keeps its sliding windows in 16 bits."),
             section: .memory,
-            kind: .choice(standard: String(localized: "8-bit"), choices: [("bf16", String(localized: "16-bit")), ("nvfp4", String(localized: "4-bit"))], custom: nil)),
+            kind: .choice(standard: String(localized: "8-bit"),
+                          choices: [("bf16", String(localized: "16-bit")), ("nvfp4", String(localized: "4-bit")), ("q4_gs32_zpf16", String(localized: "4-bit"))],
+                          custom: nil)),
         LaunchOption(
             flag: "--state-format", title: String(localized: "Active state precision"),
             help: String(localized: "Precision of recurrent states for requests in progress. Using 16 bits halves their memory use, so more requests can run at once."),
@@ -564,12 +569,22 @@ extension LaunchOption {
             section: .memory, kind: .choice(standard: String(localized: "8-bit"), choices: [("exact", String(localized: "Exact"))], custom: nil)),
         LaunchOption(
             flag: "--expert-memory", title: String(localized: "Expert cache"),
-            help: String(localized: "MoE expert weights kept in memory; the others are read from the SSD as needed. Auto gives them what the context leaves. All keeps every expert in memory."),
+            help: String(localized: "Sets how much of the memory budget holds MoE experts. Auto uses what’s left after context. All keeps every expert in memory."),
             section: .memory, kind: .choice(standard: String(localized: "Auto"), choices: [("off", String(localized: "All"))], custom: size(example: "16G"))),
+        LaunchOption(
+            flag: "--expert-file-cache", title: String(localized: "Expert file cache"),
+            help: String(localized: "Caching expert weights during generation can speed up repeated SSD reads. \(fileCacheMemory)"),
+            section: .memory, kind: .choice(standard: String(localized: "Off"), choices: [("on", String(localized: "On"))], custom: nil),
+            requires: [Requirement(String(localized: "Choose Auto or a size for “Expert cache”.")) { $0["--expert-memory"] != "off" }]),
         LaunchOption(
             flag: "--ple-memory", title: String(localized: "PLE table"),
             help: String(localized: "Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's."),
             section: .memory, kind: .choice(standard: String(localized: "Auto"), choices: [("off", String(localized: "All"))], custom: size(example: "2G"))),
+        LaunchOption(
+            flag: "--ple-file-cache", title: String(localized: "PLE file cache"),
+            help: String(localized: "Caching PLE rows can speed up repeated SSD reads. Auto uses it for eligible MLX models on Macs with at least 48 GB when memory allows. \(fileCacheMemory)"),
+            section: .memory, kind: .choice(standard: String(localized: "Auto"), choices: [("on", String(localized: "On")), ("off", String(localized: "Off"))], custom: nil),
+            requires: [Requirement(String(localized: "Choose Auto or a size for “PLE table”.")) { $0["--ple-memory"] != "off" }]),
         LaunchOption(
             flag: "--sparse-kv-memory", title: String(localized: "Sparse KV cache"),
             help: String(localized: "Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD; never below its floor."),
@@ -775,6 +790,8 @@ extension LaunchOption {
             help: String(localized: "The Mac doesn’t sleep in the middle of an answer; the display still may."),
             section: .requests, kind: .toggle(on: false)),
     ]
+
+    private static let fileCacheMemory = String(localized: "macOS uses reclaimable memory outside “Memory limit” for this cache, which can leave less for other apps.")
 
     /// What the options of the SSD cache need: the cache itself.
     private static let ssdCache = Requirement(String(localized: "Turn on the SSD cache by choosing a size.")) { $0["--max-cache-disk"] != "0" }

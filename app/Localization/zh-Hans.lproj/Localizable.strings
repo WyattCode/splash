@@ -383,7 +383,7 @@
 "How much of a conversation the model keeps in mind. Auto fits it to this Mac’s memory." = "模型能记住多长的对话。“自动”会按这台 Mac 的内存来定。";
 "Auto" = "自动";
 "Memory limit" = "内存上限";
-"The most memory the model may use, to leave room for other apps. Auto gives it what this Mac can." = "模型最多可用的内存，用于给其他应用留出空间。“自动”会尽可能多分配。";
+"Limits Metal memory for weights, the KV cache and computation. Auto sets a budget for this Mac. The server, media processing and macOS file caches can use additional memory." = "限制权重、KV 缓存和计算所用的 Metal 内存。“自动”会按这台 Mac 设定预算。服务器、媒体处理和 macOS 文件缓存可能额外占用内存。";
 "Gigabytes, a whole number. This Mac has %lld GB." = "以 GB 为单位的整数。这台 Mac 有 %lld GB。";
 "Free memory when idle" = "空闲时释放内存";
 "An idle model frees its memory and loads again with the next message." = "空闲的模型会释放内存，下一条消息到来时重新载入。";
@@ -402,14 +402,14 @@
 "Original loads every weight as the model’s files store it. Auto loads a model’s BF16 and F16 projections and head in 8 bits: about half their memory and faster answers, at a small cost in precision." = "“原始”按模型文件的格式载入全部权重。“自动”把 BF16 和 F16 的投影层与输出头以 8 位载入：这部分内存约减半，回答更快，精度略有损失。";
 "Original" = "原始";
 "KV cache" = "KV 缓存";
-"How the model keeps what it has read in memory. 16-bit takes twice the memory. 4-bit is for Qwen4-35B-A3B, which was trained with it, and takes a little over half." = "模型在内存中保存已读内容的格式。16 位占用两倍内存。4 位仅用于以此训练的 Qwen4-35B-A3B，占用略多于一半。";
+"How the model keeps what it has read in memory. 16-bit takes twice the memory. Where available, 4-bit saves memory on long conversations. Muse Glimmer keeps its sliding windows in 16 bits." = "模型在内存中保存已读内容的格式。16 位占用两倍内存。支持时，4 位能在长对话中节省内存。Muse Glimmer 的滑动窗口仍保持 16 位。";
 "4-bit" = "4 位";
 "8-bit" = "8 位";
 "16-bit" = "16 位";
 "32-bit" = "32 位";
 "Exact" = "精确";
 "Expert cache" = "专家缓存";
-"MoE expert weights kept in memory; the others are read from the SSD as needed. Auto gives them what the context leaves. All keeps every expert in memory." = "保留在内存中的 MoE 专家权重，其余按需从 SSD 读取。“自动”分配上下文之外的剩余内存。“全部”把所有专家都放在内存中。";
+"Sets how much of the memory budget holds MoE experts. Auto uses what’s left after context. All keeps every expert in memory." = "设定内存预算中用于存放 MoE 专家权重的部分。“自动”使用上下文之外的剩余内存。“全部”把所有专家都放在内存中。";
 "All" = "全部";
 "PLE table" = "PLE 表";
 "Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's." = "分配给 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 逐层 n-gram 嵌入表的内存，其余从 SSD 读取。“全部”载入整张表：Qwen4-35B-A3B 的 4 位 GGUF 为 11.5 GB，Flash-Next 为 28.8 GB。";
@@ -620,3 +620,11 @@
 "custom template" = "自定义模板";
 "owner/name" = "作者/名称";
 "owner/name or owner/name:de/peft" = "作者/名称，或 作者/名称:de/peft";
+"Expert file cache" = "专家文件缓存";
+"Caching expert weights during generation can speed up repeated SSD reads. %@" = "生成时缓存专家权重，可以加快重复读取 SSD 的速度。%@";
+"Choose Auto or a size for “Expert cache”." = "请为“专家缓存”选择“自动”或一个大小。";
+"PLE file cache" = "PLE 文件缓存";
+"Caching PLE rows can speed up repeated SSD reads. Auto uses it for eligible MLX models on Macs with at least 48 GB when memory allows. %@" = "缓存 PLE 行可以加快重复读取 SSD 的速度。内存允许时，“自动”会为符合条件的 MLX 模型在至少 48 GB 的 Mac 上启用它。%@";
+"Choose Auto or a size for “PLE table”." = "请为“PLE 表”选择“自动”或一个大小。";
+"macOS uses reclaimable memory outside “Memory limit” for this cache, which can leave less for other apps." = "macOS 会用“内存上限”之外的可回收内存来做这个缓存，其他应用可用的内存可能因此减少。";
+"File cache" = "文件缓存";

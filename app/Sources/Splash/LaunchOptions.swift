@@ -62,9 +62,17 @@ struct LaunchOptions: View {
                                     .padding(.leading, zoomed(14))
                                 if open.wrappedValue {
                                     Fold {
-                                        ForEach(group.options) { option in
+                                        ForEach(group.rows) { option in
                                             if option.flag == "--sampling-default" {
                                                 SamplingRows(family: family, more: $more, scroll: row)
+                                            } else if let cache = group.fileCache(for: option) {
+                                                VStack(alignment: .leading, spacing: zoomed(12)) {
+                                                    OptionRow(option: option, family: family)
+                                                    OptionRow(option: cache, family: family)
+                                                        .environment(\.optionRowShortTitle, String(localized: "File cache"))
+                                                        .padding(.leading, zoomed(18))
+                                                }
+                                                .padding(.leading, zoomed(42))
                                             } else {
                                                 OptionRow(option: option, family: family).padding(.leading, zoomed(42))
                                             }
@@ -151,6 +159,18 @@ struct LaunchOptions: View {
         let options: [LaunchOption]
         let count: Int
 
+        // A file cache shares its source's row but keeps its own saved value and badge count.
+        private static let fileCaches = ["--expert-memory": "--expert-file-cache", "--ple-memory": "--ple-file-cache"]
+
+        var rows: [LaunchOption] {
+            options.filter { !Self.fileCaches.values.contains($0.flag) }
+        }
+
+        func fileCache(for option: LaunchOption) -> LaunchOption? {
+            guard let flag = Self.fileCaches[option.flag] else { return nil }
+            return options.first { $0.flag == flag }
+        }
+
         // Use terms that help locate a control without repeating the full row labels.
         var preview: String? {
             switch id {
@@ -200,6 +220,8 @@ private struct OptionDisclosure: View {
 }
 
 extension EnvironmentValues {
+    /// An indented control can omit the parent name visually. VoiceOver keeps the full title.
+    @Entry var optionRowShortTitle: String?
     /// Whether the pointer is over the launch option's row the view is in (OptionRow).
     @Entry var optionRowHovered = false
     /// Matches the group's count, including saved fields that are temporarily disabled.
@@ -280,6 +302,7 @@ private struct CacheOffNote: View {
 private struct OptionLabel: View {
     let title: String
     let help: String
+    @Environment(\.optionRowShortTitle) private var shortTitle
     @Environment(\.optionRowHovered) private var hovered
     @Environment(\.optionRowModified) private var modified
     @Environment(\.optionRowNeeds) private var needs
@@ -289,8 +312,14 @@ private struct OptionLabel: View {
     var body: some View {
         let visible = hovered || shown || focused
         HStack(spacing: zoomed(4)) {
-            Text(title)
-                .accessibilityLabel(modified ? String(localized: "\(title), modified") : title)
+            Group {
+                if let shortTitle {
+                    Text(shortTitle).font(.appCallout).foregroundStyle(.secondary)
+                } else {
+                    Text(title)
+                }
+            }
+            .accessibilityLabel(modified ? String(localized: "\(title), modified") : title)
             if modified {
                 Circle()
                     .fill(.tint)
@@ -442,6 +471,7 @@ private struct OptionRow: View {
 /// take it, and Custom… to type another, which asks for it in the words for a model of `family`
 /// and takes only one it `takes`.
 private struct ChoicePicker: View {
+    @Environment(\.optionRowShortTitle) private var shortTitle
     let title: String
     let help: String
     let standard: String
@@ -470,7 +500,7 @@ private struct ChoicePicker: View {
             + (custom == nil ? [] : [PopupItem(id: Self.other, title: String(localized: "Custom…"), separated: true)])
         OptionLabeled(title: title, help: help) {
             // Its row names it.
-            PopupMenu(items: items, chosen: value ?? Self.none) { choice in
+            let menu = PopupMenu(items: items, chosen: value ?? Self.none) { choice in
                 if choice == Self.other { typing = true } else { value = choice == Self.none ? nil : choice }
             } label: {
                 HStack(spacing: zoomed(5)) {
@@ -482,6 +512,11 @@ private struct ChoicePicker: View {
             }
             .accessibilityLabel(title)
             .accessibilityValue(items.first { $0.id == (value ?? Self.none) }?.title ?? standard)
+            if shortTitle == nil {
+                menu
+            } else {
+                menu.controlSize(.small).font(.appCallout)
+            }
         }
         .sheet(isPresented: $typing) {
             if let custom {
