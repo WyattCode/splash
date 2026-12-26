@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The measures of a page of grouped cards, as a grouped form keeps them.
+/// The measures of a page of grouped cards, as a grouped `Form` keeps them.
 enum Grouped {
     /// Around the cards, in the column.
     @MainActor static var margin: CGFloat { zoomed(26) }
@@ -16,16 +16,8 @@ enum Grouped {
     @MainActor static var corner: CGFloat { zoomed(16) }
 }
 
-/// A page of sections of rows in cards, as a grouped form draws them, laid out whole, once, in a
-/// scroll view of AppKit's (`AppKitScroll`). A form builds the rows that come into view as it
-/// scrolls, and estimates the height of those it hasn't built: a scroll then works through much of
-/// each frame, and the content moves as an estimate comes true.
-///
-/// Its labeled controls and toggles lay out as a grouped form lays them out. The sections are a
-/// SwiftUI hierarchy of their own, with the app's state: what they show and how it animates is up to
-/// them, as a view of their own. The page ends at the toolbar, under its line.
+/// A grouped form's cards, laid out whole: a form estimates the rows it has not built, so its content jumps as it scrolls.
 struct GroupedPage<Content: View>: View {
-    /// The column's width, the cards inset in it.
     let column: CGFloat
     @ViewBuilder let content: Content
 
@@ -44,8 +36,7 @@ struct GroupedPage<Content: View>: View {
     }
 }
 
-/// A section of a `GroupedPage`: its header, its rows in a card, a line between each two, and its
-/// footer; nothing where all of them are empty.
+/// Draws nothing where its header, rows and footer are all empty.
 struct GroupedSection<Content: View, Header: View, Footer: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let header: Header
@@ -172,22 +163,18 @@ extension ContainerValues {
     @Entry var pushes = true
 }
 
-/// A labeled control as a grouped form lays one out: the label at the row's start, the control at its
-/// end in a control's line (`Grouped.line`), their first lines of text on one line.
+/// The label at the row's start, the control at its end, on one first baseline.
 struct GroupedLabeledContent: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline) {
             configuration.label
             Spacer(minLength: zoomed(16))
-            // Moving with its row as one (`geometryGroup`): a button's title, redrawn as it was
-            // enabled, as the suggestions' Download buttons are as a first download ends, left its
-            // bezel for where the row ends up as the row moved down.
+            // `geometryGroup`: a button's title redrawn mid-animation would leave its bezel.
             configuration.content.frame(height: Grouped.line).geometryGroup()
         }
     }
 }
 
-/// A toggle as a grouped form shows one: its label at the row's start, a mini switch at its end.
 struct GroupedSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
@@ -197,10 +184,7 @@ struct GroupedSwitch: ToggleStyle {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                // In a control's line, as a labeled control's is, not at the height the switch of
-                // AppKit's gives: switches coming in with Advanced, asked theirs as they were
-                // made, laid the card out a row short for the frame after the click, the
-                // sections under it jumping up by as much.
+                // A fixed height: a new AppKit switch reports a wrong one in its first frame.
                 .frame(height: Grouped.line)
         }
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }

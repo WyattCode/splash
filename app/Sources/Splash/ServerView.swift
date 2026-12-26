@@ -72,10 +72,7 @@ extension AppState {
     }
 }
 
-/// The Server screen's sections, in the hierarchy of its page (`GroupedPage`), where they change
-/// shape as one: rows and sections fade in and out as the models, downloads and options change, the
-/// rows after them moving along; as the server's stage changes too, as the rest of the window does
-/// (`MainView`).
+/// The sections change shape as one: rows fade in and out, and the rows after them move along.
 private struct ServerSections: View {
     @Environment(AppState.self) private var state
     let advanced: Bool
@@ -83,8 +80,10 @@ private struct ServerSections: View {
     var body: some View {
         let suggestions = state.catalog.suggestions(memory: Catalog.memory)
         let installedNames = Set(state.installed.map { state.catalog.name(of: $0.id) })
-        let available = suggestions.filter {
-            !installedNames.contains($0.name) && $0.id != state.installer.model && $0.id != state.arriving
+        let incomplete = state.incomplete
+        let available = suggestions.filter { variant in
+            !installedNames.contains(variant.name) && variant.id != state.installer.model && variant.id != state.arriving
+                && !incomplete.contains { $0.id == variant.id }
         }
         let first = state.installed.isEmpty
         let failed = if case .failed = state.server.phase { true } else { false }
@@ -122,21 +121,21 @@ private struct ServerSections: View {
                         switch state.installer.work {
                         case .download:
                             NoticeRow(title: String(localized: "\(name) couldn’t download"), message: failure.message, log: .downloads,
-                                      dismiss: state.installer.dismissFailure,
+                                      dismiss: state.installer.dismiss,
                                       action: (String(localized: "Download Again"), { state.download(failure.model) }))
                         case .component(let kind, let model):
                             NoticeRow(title: String(localized: "Couldn’t download \(failure.model) for \(state.displayName(of: model))"),
-                                      message: failure.message, log: .downloads, dismiss: state.installer.dismissFailure,
+                                      message: failure.message, log: .downloads, dismiss: state.installer.dismiss,
                                       action: state.isInstalled(model) ? (String(localized: "Download Again"), {
                                           state.downloadComponent(kind, repo: failure.model, for: model)
                                       }) : nil)
                         case .check:
                             NoticeRow(title: String(localized: "Splash couldn’t check \(name) for updates"), message: failure.message,
-                                      log: .downloads, dismiss: state.installer.dismissFailure,
+                                      log: .downloads, dismiss: state.installer.dismiss,
                                       action: (String(localized: "Check Again"), { state.checkForUpdates(failure.model) }))
                         case .removal:
                             NoticeRow(title: String(localized: "Splash couldn’t delete \(name)"), message: failure.message, log: .downloads,
-                                      dismiss: state.installer.dismissFailure)
+                                      dismiss: state.installer.dismiss)
                         }
                     }
                     if let finished = state.installer.finished {
@@ -145,9 +144,13 @@ private struct ServerSections: View {
                     ForEach(awaitingVision) { model in
                         // One download at a time, and the model that runs is updated once stopped.
                         let serving = state.serving(model.id)
+                        // Whether these towers read the one an earlier release refused shows once it is inspected.
                         NoticeRow(quietSymbol: "photo", title: String(localized: "\(state.displayName(of: model.id)) is installed text only"),
-                                  message: serving ? String(localized: "Splash serves its images now. Stop it, then update it to add its vision tower.")
-                                      : String(localized: "Splash serves its images now. Update it to add its vision tower."),
+                                  message: model.refusedTowerSources == nil
+                                      ? (serving ? String(localized: "Splash serves its images now. Stop it, then update it to add its vision tower.")
+                                          : String(localized: "Splash serves its images now. Update it to add its vision tower."))
+                                      : (serving ? String(localized: "Splash reads more vision towers now. Stop it, then update it to check whether it can serve images.")
+                                          : String(localized: "Splash reads more vision towers now. Update it to check whether it can serve images.")),
                                   action: serving || !state.ready || state.installer.running
                                       ? nil : (String(localized: "Update"), { state.checkForUpdates(model.id) }))
                     }
@@ -164,15 +167,18 @@ private struct ServerSections: View {
                     if first && state.findingCachedModels { findingModels }
                 }
             }
-            if !first {
-                // One model is the card's over the page; several are listed to pick from.
-                if state.installed.count > 1 {
+            if !first || !incomplete.isEmpty {
+                // One model is the card's over the page; several, or any missing its files, are listed.
+                if state.installed.count > 1 || !incomplete.isEmpty {
                     GroupedSection {
                         ForEach(state.installed) { ModelRow(model: $0) }
+                        ForEach(incomplete) { IncompleteRow(model: $0) }
                     } header: {
                         SectionTitle(text: String(localized: "Models on This Mac"))
                     }
                 }
+            }
+            if !first {
                 LaunchOptions(advanced: advanced, expanded: advanced ? Set(LaunchOption.Section.allCases) : [])
             }
             Suggestions(variants: available, best: suggestions.first, first: first)
@@ -184,7 +190,7 @@ private struct ServerSections: View {
             }
         }
         .transition(Motion.comingAndGoing)
-        .animation(Motion.settle, value: Layout(installed: state.installed.map(\.id), downloading: state.installer.running,
+        .animation(Motion.settle, value: Layout(installed: (state.installed + incomplete).map(\.id), downloading: state.installer.running,
                                                 warming: warming, failure: state.installer.failure?.message,
                                                 finished: state.installer.finished != nil,
                                                 keyProblem: state.keyProblem, finding: state.findingCachedModels,
@@ -192,10 +198,7 @@ private struct ServerSections: View {
         .animation(Motion.settle, value: state.server.stage)
     }
 
-    /// What the screen holds besides the server's stage: the models, a download, a start's warm-up,
-    /// a problem or what a check or a deletion did, and the launch options, those the family of the
-    /// model picked uses; the model picked is not in it, so that picking one of the same family is
-    /// immediate.
+    /// Not the model picked, so that picking one of the same family is immediate.
     private struct Layout: Equatable {
         var installed: [String]
         var downloading: Bool
@@ -522,10 +525,7 @@ struct RequestLog: View {
         }
     }
 
-    /// How many requests the model answered, as the status counts them and the menu bar's panel
-    /// says, the tokens they wrote and read, those taken from the cache, and the rows of `requests`
-    /// running; none before the first. The rows are no count of the requests answered: they keep
-    /// the latest 1,000 (`ServedRequest.kept`), and those refused too.
+    /// Nil before the first request. The rows are no count of the answered: they keep the latest 1,000 (`ServedRequest.kept`).
     static func totals(_ activity: Server.Activity, requests: [ServedRequest]) -> String? {
         guard activity.served > 0 || !requests.isEmpty else { return nil }
         let running = requests.count(where: \.running)
@@ -537,11 +537,7 @@ struct RequestLog: View {
     }
 }
 
-/// A request as a line: when it came; while it runs, a spinner and how far it has got, reading
-/// its prompt or answering, or why it waits; once it ended, the tokens it wrote, how fast, how soon
-/// and from how much prompt, or that it was cancelled, or why it failed, or that it runs again on
-/// the restarted engine, in a row of its own, the server's line a hover away, or that it ended,
-/// where that line never came.
+/// How far a request has got or why it waits; once it ended, its tokens and speed, or why it failed or runs again.
 private struct RequestRow: View {
     let request: ServedRequest
 
@@ -662,8 +658,7 @@ struct SectionTitle: View {
     }
 }
 
-/// Something that ended: why it failed, or how it went, in a line or three, with any log and a way
-/// out.
+/// Something that ended: why it failed, or how it went, with any log and a way out.
 private struct NoticeRow: View {
     @Environment(AppState.self) private var state
     /// In place of the warning sign, the quieter symbol of something that only says how it went.
@@ -689,7 +684,7 @@ private struct NoticeRow: View {
                     .font(.appCallout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                    .lineLimit(3)
+                    .lineLimit(4)
                     .help(message)
             }
             Spacer(minLength: zoomed(12))
@@ -782,9 +777,7 @@ private struct WarmupRow: View {
     }
 }
 
-/// A model on this Mac, to pick for Start: its name, and under it its Hugging Face ID, which tells its
-/// variants apart, and its size; what the server does with it and the check of the one picked at
-/// the right.
+/// A model to pick for Start, with its Hugging Face ID, which tells its variants apart.
 private struct ModelRow: View {
     @Environment(AppState.self) private var state
     let model: InstalledModel
@@ -819,12 +812,7 @@ private struct ModelRow: View {
                     .opacity(selected ? 1 : 0)
                     .animation(selected ? Motion.quick : nil, value: selected)
             }
-            // Its words change in place, and the room they take from the name and the ID with
-            // them: animated with the page, a phrase that came or grew (Starting…, Warming up ·
-            // 3 of 10) slid in over the check, the ID's line, cut anew, morphed off its row over
-            // the next one, and a phrase that faded drew over the rows moving past it. The row
-            // moves with the page as one (`geometryGroup`), its content laid out in it at once;
-            // without the group, its content would leave the row for where it ends up.
+            // Its words change in place and the row moves as one: animated apart, a phrase would slide over the check.
             .transaction { $0.animation = nil }
             .geometryGroup()
         }
@@ -868,7 +856,9 @@ private struct DeletionQuestion: ViewModifier {
         .confirmationDialog("Delete \(state.displayName(of: model.id))?", isPresented: $deleting) {
             Button("Delete", role: .destructive) { state.delete(model.id) }
         } message: {
-            Text(model.bytes.map { String(localized: "This removes the model’s files (\(Format.size($0))) from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately.") }
+            Text(model.missingFrom != nil
+                 ? String(localized: "This removes what is left of the model’s files from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately.")
+                 : model.bytes.map { String(localized: "This removes the model’s files (\(Format.size($0))) from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately.") }
                  ?? String(localized: "This removes the model’s files from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately."))
         }
     }
@@ -1012,6 +1002,37 @@ struct Suggestions: View {
     }
 }
 
+/// A model installed here whose files are gone, to download again.
+struct IncompleteRow: View {
+    @Environment(AppState.self) private var state
+    let model: InstalledModel
+    @State private var deleting = false
+
+    func words(_ catalog: Catalog) -> (title: String, message: String) {
+        let folder = ((model.missingFrom ?? "") as NSString).abbreviatingWithTildeInPath
+        return (String(localized: "\(catalog.name(of: model.id)) · Files missing"),
+                String(localized: "\(model.id): files are gone from \(folder). Download it again, or connect the disk it was on."))
+    }
+
+    var body: some View {
+        let words = words(state.catalog)
+        HStack(alignment: .firstTextBaseline, spacing: zoomed(8)) {
+            NoticeRow(title: words.title, message: words.message,
+                      action: state.ready && !state.installer.running ? (String(localized: "Download Again"), { state.download(model.id) }) : nil)
+            RowMenuButton(trailing: 0) { actions }
+        }
+        .contextMenu { actions }
+        .modifier(DeletionQuestion(model: model, deleting: $deleting))
+    }
+
+    @ViewBuilder private var actions: some View {
+        CopyModelID(id: model.id)
+        Divider()
+        Button("Delete…", role: .destructive) { deleting = true }
+            .disabled(!state.canDelete(model.id))
+    }
+}
+
 /// Views two to a line, in columns of one width, each as tall as the taller of its pair. All of
 /// them are laid out: a lazy grid lets go of those a change will leave out of sight as the change
 /// begins, as the options opening above the suggestions did, and they vanished from the page while
@@ -1081,10 +1102,7 @@ private struct SuggestedCard: View {
     }
 }
 
-/// What a check for updates or a deletion did, as the installer reported it: the model downloaded
-/// what had moved on, which its next start uses, had it all, couldn't be checked or updated, where
-/// the log says why, or was deleted, freeing the space its files took unless other models or tools
-/// use them.
+/// What a check for updates or a deletion did, as the installer reported it.
 private struct FinishedRow: View {
     @Environment(AppState.self) private var state
     let model: String
@@ -1093,7 +1111,7 @@ private struct FinishedRow: View {
     var body: some View {
         let words = Installer.words(result, name: state.displayName(of: model))
         NoticeRow(quietSymbol: words.done ? "checkmark.circle.fill" : "exclamationmark.circle.fill", title: words.title,
-                  message: words.detail, log: words.done ? nil : .downloads, dismiss: state.installer.dismissFinished)
+                  message: words.detail, log: words.done ? nil : .downloads, dismiss: state.installer.dismiss)
     }
 }
 

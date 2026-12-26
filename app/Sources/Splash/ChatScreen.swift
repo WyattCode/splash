@@ -10,15 +10,12 @@ import SwiftUI
 /// same questions, to rename and to delete chats, which show here, whether the sidebar shows or not.
 struct ChatScreen: View {
     @Environment(AppState.self) private var state
-    /// The chat asked a new name for, and the name typed.
     @State private var renaming: Conversation?
     @State private var name = ""
-    /// The question to delete chats, while it asks, as it was asked.
     @State private var deletion: ChatDeletion?
-    /// The chats picked to delete while the list picks them, from a chat's Select; nil otherwise.
+    /// The chats picked to delete; nil while the list doesn't pick.
     @State private var picked: Set<UUID>?
-    /// Where the toolbar puts the open chat's title in the window, and how wide the window is (`ChatTitle`), kept
-    /// while a new chat has none, so that the next title starts in its place.
+    /// Kept while a new chat has no title, so that the next title starts in its place.
     @State private var titlePlace: TitlePlace?
 
     var body: some View {
@@ -27,16 +24,13 @@ struct ChatScreen: View {
         } content: {
             ConversationView()
         }
-        // The composer takes the keyboard as the Chat shows, unless a terminal of the drawer shows
-        // with it, which keeps it, as in a window that ⌘J opens.
+        // A terminal that shows keeps the keyboard.
         .onAppear { if !state.terminalShows { state.draft.focus() } }
-        // The open chat's title, in the window's top row; a new chat, with nothing in it, has none.
         .toolbar {
             if let open = state.chats.current, !open.messages.isEmpty {
                 ToolbarItem(placement: .navigation) {
                     ChatTitle(conversation: open, place: $titlePlace) { actions(for: open) }
                 }
-                // Plain text, as a window's title is, not a control on a band of glass.
                 .sharedBackgroundVisibility(.hidden)
             }
         }
@@ -53,7 +47,6 @@ struct ChatScreen: View {
         ), presenting: deletion) { deletion in
             Button("Delete", role: .destructive) {
                 state.delete(deletion.ids)
-                // Those picked, deleted, end the picking; another chat deleted leaves the rest.
                 if picked == deletion.ids { picked = nil } else { picked?.subtract(deletion.ids) }
             }
         } message: { deletion in
@@ -61,8 +54,6 @@ struct ChatScreen: View {
         }
     }
 
-    /// What can be done with a chat, as its title in the window's top row, its row's menu and a right
-    /// click on its row give it: pin it to the list's top, or take it off there; rename it; delete it.
     @ViewBuilder private func actions(for conversation: Conversation) -> some View {
         Button(conversation.pinned == nil ? "Pin" : "Unpin") { state.chats.pin(conversation.id, conversation.pinned == nil) }
         Button("Rename…") {
@@ -79,15 +70,12 @@ struct ChatScreen: View {
 private struct ChatTitle<Actions: View>: View {
     @Environment(AppState.self) private var state
     let conversation: Conversation
-    /// Where the toolbar puts the title in the window, from which its way to the sidebar's divider is measured, and
-    /// how wide the window is; until that is known, the title doesn't show.
+    /// Until this is known, the title doesn't show.
     @Binding var place: TitlePlace?
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        // The way from where the toolbar puts the item to the sidebar's divider: room before the separator while
-        // the sidebar shows, after the title while it hides, so that the item keeps its size as the sidebar
-        // slides, and the toolbar leaves it where it is.
+        // The room goes before the separator or after the title, so that the item keeps its size as the sidebar slides.
         let room = max(0, sidebarWidth - (place?.x ?? sidebarWidth))
         let before = state.showsSidebar ? room : 0
         // The title truncates to what the window leaves before the toolbar's buttons at its end at their widest, as
@@ -107,9 +95,7 @@ private struct ChatTitle<Actions: View>: View {
             .padding(.leading, before)
             .padding(.trailing, room - before)
         }
-        // At its own size, which the toolbar sizes the item to as it changes: a frame that took any width offered
-        // kept the item at the width it first had, the title's alone, and the room added once its place was known
-        // drew past the item's edge, where clicks don't reach.
+        // The toolbar sizes the item to its content only at a fixed size.
         .fixedSize()
         // Once it has its place, its room and its width take it within `settle`, as the toolbar sizes the item to
         // them, and it fades in after, as what comes into a page does once what makes room for it has moved
@@ -121,7 +107,6 @@ private struct ChatTitle<Actions: View>: View {
         .animation(Motion.settle, value: place == nil)
         .animation(Motion.settle?.delay(Motion.settleSeconds)) { $0.opacity(place == nil ? 0 : 1) }
         .background(ToolbarProbe { place = $0 })
-        // Along with the sidebar as it slides.
         .animation(Motion.settle, value: state.showsSidebar)
     }
 
@@ -147,8 +132,7 @@ private struct ChatTitle<Actions: View>: View {
     }
 }
 
-/// Where the toolbar puts the open chat's title in its window, and how wide the window is, as the title's probe tells
-/// them (`ToolbarProbe`).
+/// Where the toolbar puts the open chat's title in its window, and the window's width.
 struct TitlePlace: Equatable {
     let x: CGFloat
     let window: CGFloat
@@ -178,13 +162,7 @@ private struct WholePoints: Layout {
     }
 }
 
-/// Behind a toolbar item's content, at the content's own size. It tells where the item lies along x in its window,
-/// for the content to line up with the window's content under it, which the toolbar lays out apart, and how wide the
-/// window is: as it is first laid out in a window, as a window ends going into full screen or out of it, which moves
-/// the toolbar's items, and as the window is resized.
-/// Nothing else moves an item for good: as the toolbar sizes one, it centers it for a moment in its old place first,
-/// which the probe doesn't follow. As the content's size changes, it lays the toolbar out, which sizes the item to it:
-/// the toolbar lays itself out only as the window's content changes.
+/// Reports where a toolbar item lies in its window, and lays the toolbar out again as the item's content changes size.
 private struct ToolbarProbe: NSViewRepresentable {
     let report: @MainActor (TitlePlace) -> Void
 
@@ -199,7 +177,6 @@ private struct ToolbarProbe: NSViewRepresentable {
         init(report: @escaping @MainActor (TitlePlace) -> Void) {
             self.report = report
             super.init(frame: .zero)
-            // Observers by selector go as the probe does.
             for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification, NSWindow.didResizeNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(moved), name: name, object: nil)
             }
@@ -212,7 +189,6 @@ private struct ToolbarProbe: NSViewRepresentable {
             let resized = size != frame.size
             super.setFrameSize(size)
             guard resized, window != nil else { return }
-            // Up to the toolbar, which measures its items as it lays them out.
             var view = superview
             while let ancestor = view {
                 ancestor.needsLayout = true
@@ -243,7 +219,6 @@ private struct ToolbarProbe: NSViewRepresentable {
     }
 }
 
-/// A question to delete chats: which, and what it says of them, as it was asked.
 struct ChatDeletion {
     let ids: Set<UUID>
     let title: String
@@ -261,7 +236,6 @@ struct ChatDeletion {
     }
 }
 
-/// A group of the chat list: the pinned chats, then the others by how long ago they changed.
 struct ChatSection: Identifiable {
     enum Group: CaseIterable {
         case pinned, today, yesterday, week, month, older
@@ -282,9 +256,7 @@ struct ChatSection: Identifiable {
     let chats: [Conversation]
     var id: Group { group }
 
-    /// The groups of `conversations`: those pinned, the last pinned first, so that they keep their
-    /// places as they change; then the others in their order by the day each changed last, in
-    /// `calendar`, as of `now`; a group that holds no chat left out.
+    /// The groups of `conversations`, the last pinned first, then by the day each changed last.
     static func of(_ conversations: [Conversation], now: Date, calendar: Calendar = .current) -> [ChatSection] {
         let today = calendar.startOfDay(for: now)
         let grouped = Dictionary(grouping: conversations) { conversation -> Group in
@@ -315,7 +287,7 @@ private struct ChatList<Actions: View>: View {
     @Binding var deletion: ChatDeletion?
     @ViewBuilder let actions: (Conversation) -> Actions
     @State private var query = ""
-    /// When the day groups were made; a new day makes them again, the app open past midnight.
+    /// When the day groups were made; a new day makes them again.
     @State private var today = Date.now
 
     var body: some View {
@@ -327,7 +299,6 @@ private struct ChatList<Actions: View>: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search", text: $query, prompt: Text("Search"))
                     .textFieldStyle(.plain)
-                    // Esc clears it, as it does a search field.
                     .onExitCommand { query = "" }
                 if !query.isEmpty {
                     Button { query = "" } label: {
@@ -371,15 +342,12 @@ private struct ChatList<Actions: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
     }
 
-    /// While the list picks chats to delete, under the search field: picking every chat shown, or
-    /// none again; deleting those picked, which asks first; and Done, which ends the picking.
     private func picking(_ picked: Set<UUID>, shown: [Conversation]) -> some View {
         let all = !shown.isEmpty && shown.allSatisfy { picked.contains($0.id) }
         return HStack(spacing: zoomed(2)) {
             Button(all ? "Deselect All" : "Select All") { self.picked = all ? [] : Set(shown.map(\.id)) }
                 .disabled(shown.isEmpty)
             Spacer()
-            // The chats picked that the search shows.
             Button("Delete") { deletion = ChatDeletion(shown.filter { picked.contains($0.id) }) }
                 .disabled(!shown.contains { picked.contains($0.id) })
             Button("Done") { self.picked = nil }
@@ -389,8 +357,6 @@ private struct ChatList<Actions: View>: View {
         .padding(.bottom, zoomed(4))
     }
 
-    /// What the list says where it has no chat to show: that there is none yet, or that none holds
-    /// what is searched for, which the search field's button clears.
     private var empty: some View {
         let pinned = state.chatFilter == .pinned
         return VStack(spacing: zoomed(4)) {
@@ -407,20 +373,10 @@ private struct ChatList<Actions: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The conversations in their groups, the latest first in each, the open one held highlighted.
-    /// The list takes each change at once, as a lazy stack can: a chat pinned, unpinned, sent to or
-    /// new shows at once in its new place, one deleted goes at once, and the rows around them take
-    /// their places. Sliding to its new place, a chat drew over the rows it passed; one coming or
-    /// going faded over the rows moving; and with nothing moving, one that came after the others
-    /// had moved left its place empty for a quarter of a second first.
     private func list(_ shown: [Conversation]) -> some View {
         let chats = state.chats
         let sections = ChatSection.of(shown, now: today)
-        // A lazy stack, not a sidebar list, whose source-list rows AppKit insets further: with
-        // every row laid out, showing the Chat took 160 ms with 500 chats and 550 with 2,000,
-        // against 30 to 50 lazily. Its rows don't slide: scrolled, it moved a row it had put aside
-        // from where it last had it, which flew from the list's foot to its top over every row as
-        // a chat above the screen was pinned.
+        // A lazy stack: a sidebar list lays every row out, and its rows are inset further.
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: zoomed(4)) {
                 ForEach(sections) { section in
@@ -455,7 +411,6 @@ private struct ChatList<Actions: View>: View {
             .padding(.horizontal, zoomed(12))
             .padding(.vertical, zoomed(4))
         }
-        // At once, whatever else changes with it, as the server's stage animates the window (`MainView`).
         .animation(nil, value: sections.map { $0.chats.map(\.id) })
     }
 }
@@ -468,9 +423,8 @@ private struct ChatList<Actions: View>: View {
 private struct ChatRow<Actions: View>: View {
     let conversation: Conversation
     let open: Bool
-    /// Whether it is picked, while the list picks chats to delete; nil otherwise.
+    /// Whether it is picked; nil while the list doesn't pick.
     let picked: Bool?
-    /// Whether its reply streams.
     let answering: Bool
     /// The day the list was made, from which the time is said.
     let now: Date
@@ -613,7 +567,6 @@ private struct ConversationView: View {
         .background(Color.contentSurface)
     }
 
-    /// `conversation` as the page shows it, Ask Again as the Server allows.
     private func page(_ conversation: Conversation) -> TranscriptPage {
         let server = state.server
         let askAgain = TranscriptPage.AskAgain(enabled: server.answers && state.chats.streaming == nil,
@@ -622,9 +575,7 @@ private struct ConversationView: View {
     }
 }
 
-/// The transcript of the open conversation, with the reply that streams in it: a view of its own,
-/// the one that reads the reply, so that each flush of it draws the transcript alone, which sends
-/// the page that reply, and the conversation, the same, is neither built nor compared again.
+/// The one view that reads the streaming reply, so that a flush of it draws the transcript alone.
 private struct LiveTranscript: View {
     @Environment(AppState.self) private var state
     let page: TranscriptPage

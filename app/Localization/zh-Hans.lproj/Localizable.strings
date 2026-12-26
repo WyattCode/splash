@@ -177,8 +177,8 @@
 "%@ has more than the model’s %lld pages" = "%1$@ 超过了模型的 %2$lld 页上限";
 "These PDFs are larger together than the model’s %@ limit" = "这些 PDF 的总大小超过了模型的 %@ 上限";
 "An image is larger than the model’s %@ limit" = "有图片超过了模型的 %@ 上限";
-"The images and PDF pages are more than the model’s %lld" = "图片和 PDF 页数超过了模型的上限 %lld";
-"The attachments are larger than one message to the model takes" = "附件超过了模型单条消息可接收的大小";
+"These images and PDF pages are more than the model’s %lld" = "图片和 PDF 页数超过了模型的上限 %lld";
+"These attachments are larger than one message to the model takes" = "附件超过了模型单条消息可接收的大小";
 "This chat’s PDFs are larger together than the model’s %@ limit. Start a new chat to attach more." = "此对话中的 PDF 总大小超过了模型的 %@ 上限。请开始新对话再添加。";
 "This chat’s images and PDF pages are more than the model’s %lld. Start a new chat to attach more." = "此对话中的图片和 PDF 页数超过了模型的上限 %lld。请开始新对话再添加。";
 "This chat’s attachments are larger than one message to the model takes. Start a new chat to attach more." = "此对话的附件超过了模型单条消息可接收的大小。请开始新对话再添加。";
@@ -310,7 +310,6 @@
 "It kept the installed version." = "保留了已安装的版本。";
 "Deleted %@" = "已删除 %@";
 "Freed %@." = "释放了 %@。";
-"Its files stayed: other models or tools use them." = "文件已保留：其他模型或工具正在使用。";
 "%@ couldn’t download" = "%@ 下载失败";
 "Splash couldn’t delete %@" = "Splash 无法删除 %@";
 "It needs %@ of disk space, %@ more than is free. Free some space, then try again." = "需要 %1$@ 磁盘空间，比可用空间多 %2$@。请清理出一些空间后重试。";
@@ -526,7 +525,6 @@
 "Always" = "始终";
 "Another Splash server is using port %@. Stop it, or choose another port in Launch Options › Advanced › Network and Access." = "另一个 Splash 服务器正在使用端口 %@。请停止它，或在“启动选项”›“高级”›“网络与访问”中换一个端口。";
 "At 0.5, allow half a second of generation per second spent processing new prompts. Set to 0 to alternate one step at a time." = "设为 0.5 时，每花 1 秒处理新提示词，就安排 0.5 秒用于生成。设为 0 则两者逐步交替。";
-"Auto uses 8-bit activations for some operations on M5 and newer Macs to improve speed. Choose 16-bit to avoid this loss of precision." = "“自动”会在 M5 及更新的 Mac 上对部分运算使用 8 位激活值以提高速度。选择 16 位可避免这部分精度损失。";
 "Automatic" = "自动";
 "Balanced" = "均衡";
 "Balanced and Power Saver use less GPU time to save power, but replies take longer. Changes apply immediately." = "“均衡”和“省电”减少 GPU 占用时间以节省电力，但回复会更慢。更改立即生效。";
@@ -613,7 +611,6 @@
 "Use Default Chat Template" = "使用默认聊天模板";
 "Use the first alias in API responses and list it first in the model list." = "在 API 回复中使用第一个别名，并在模型列表中把它排在最前。";
 "Used when a request leaves the thinking level unspecified. Chat has its own setting." = "请求未指定思考级别时使用。应用内聊天有自己的设置。";
-"Verify the full draft at each step. This can slow replies. Changes in cache or workload can still affect output." = "每一步都校验完整草稿，回复可能变慢。缓存或负载变化仍可能影响输出。";
 "Vision Projector" = "视觉投影器";
 "Web origins allowed to call the API from a browser, such as tauri://localhost." = "允许从浏览器调用 API 的网页来源，例如 tauri://localhost。";
 "When Tools Are Available" = "有可用工具时";
@@ -628,3 +625,11 @@
 "Choose Auto or a size for “PLE table”." = "请为“PLE 表”选择“自动”或一个大小。";
 "macOS uses reclaimable memory outside “Memory limit” for this cache, which can leave less for other apps." = "macOS 会用“内存上限”之外的可回收内存来做这个缓存，其他应用可用的内存可能因此减少。";
 "File cache" = "文件缓存";
+"It freed no space: its files weren’t found, or other models or tools may use them." = "没有释放空间：未找到它的文件，或其他模型和工具可能仍在使用。";
+"Auto uses 8-bit activations for some operations on M5 and newer Macs to improve speed. There it also rounds the residual streams of Qwen4 and Qwen3.8-Flash-Next. Choose 16-bit to avoid this loss of precision." = "“自动”会在 M5 及更新的 Mac 上对部分运算使用 8 位激活值以提升速度，还会在这些机型上对 Qwen4 和 Qwen3.8-Flash-Next 的残差流做舍入。选择 16 位可避免这一精度损失。";
+"Verify a fixed number of drafted tokens at each step. This can slow replies. Changes in cache or workload can still affect output." = "每一步校验固定数量的草稿词元。这可能让回复变慢。缓存或负载的变化仍可能影响输出。";
+"Splash reads more vision towers now. Stop it, then update it to check whether it can serve images." = "Splash 现在能读取更多种视觉塔。请先停止它，再更新，以检查它能否处理图片。";
+"Splash reads more vision towers now. Update it to check whether it can serve images." = "Splash 现在能读取更多种视觉塔。请更新它，以检查它能否处理图片。";
+"This removes what is left of the model’s files from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately." = "这会从 splash 命令和其他应用共用的 Hugging Face 缓存中删除该模型剩余的文件。与其他模型共享的文件，以及单独下载的草稿模型和 LoRA 适配器会保留。";
+"%@ · Files missing" = "%@ · 文件缺失";
+"%@: files are gone from %@. Download it again, or connect the disk it was on." = "%1$@：%2$@ 中的文件不见了。请重新下载，或接回原来存放它的磁盘。";
