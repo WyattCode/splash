@@ -100,13 +100,20 @@ private struct ServerSections: View {
             // A model its check for updates is giving its tower or draft says so in the download's row.
             let awaitingVision = state.awaitingVision.filter { $0.id != state.installer.model }
             let awaitingDraft = state.awaitingDraft.filter { $0.id != state.installer.model }
+            let plainCacheDeleted = state.server.plainCacheDeleted ?? 0
             if first || failed || state.installer.failure != nil || state.installer.finished != nil
-                || downloadRow || state.keyProblem != nil || !awaitingVision.isEmpty || !awaitingDraft.isEmpty {
+                || downloadRow || state.keyProblem != nil || !awaitingVision.isEmpty || !awaitingDraft.isEmpty
+                || plainCacheDeleted > 0 || state.shellCutShort {
                 GroupedSection {
                     if let problem = state.keyProblem {
                         NoticeRow(title: String(localized: "Splash can’t use its API key"),
                                   message: String(localized: "The Keychain says: \(problem) Allow Splash to use it, then try again."),
                                   action: (String(localized: "Try Again"), state.retryKey))
+                    }
+                    if state.shellCutShort {
+                        NoticeRow(title: String(localized: "Splash couldn’t read your login shell’s settings"),
+                                  message: String(localized: "It took longer than \(Runtime.shellLimit.components.seconds) seconds to start. Splash uses its default folders, and no Hugging Face token or proxy the shell sets. To try again, quit Splash and open it again."),
+                                  dismiss: { state.shellCutShort = false })
                     }
                     if case .failed(let message) = state.server.phase, let model = state.server.model {
                         // What its failure says would help: a start that would fit, or, for files on
@@ -115,6 +122,11 @@ private struct ServerSections: View {
                         NoticeRow(title: String(localized: "\(state.displayName(of: model)) ran into a problem"), message: message,
                                   log: .server, dismiss: state.server.dismissFailure,
                                   action: state.server.remedy.map { remedy in (remedy.title, { state.retry(model, with: remedy) }) })
+                    }
+                    if plainCacheDeleted > 0 {
+                        NoticeRow(quietSymbol: "lock", title: String(localized: "Splash deleted \(Format.size(plainCacheDeleted)) of old SSD cache"),
+                                  message: String(localized: "Earlier versions kept it unencrypted. Your chats and models are untouched. The next reply in a long chat takes longer once."),
+                                  dismiss: state.server.dismissPlainCacheDeleted)
                     }
                     if let failure = state.installer.failure {
                         let name = state.displayName(of: failure.model)
@@ -194,6 +206,7 @@ private struct ServerSections: View {
                                                 warming: warming, failure: state.installer.failure?.message,
                                                 finished: state.installer.finished != nil,
                                                 keyProblem: state.keyProblem, finding: state.findingCachedModels,
+                                                shellCutShort: state.shellCutShort, plainCacheDeleted: state.server.plainCacheDeleted ?? 0,
                                                 options: state.options, family: state.family(of: state.selection)))
         .animation(Motion.settle, value: state.server.stage)
     }
@@ -207,6 +220,8 @@ private struct ServerSections: View {
         var finished: Bool
         var keyProblem: String?
         var finding: Bool
+        var shellCutShort: Bool
+        var plainCacheDeleted: Int64
         var options: ServeSettings
         var family: ModelFamily
     }

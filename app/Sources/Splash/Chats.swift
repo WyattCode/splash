@@ -248,7 +248,8 @@ final class ChatStore {
     func delete(_ ids: Set<UUID>, keeping drafted: Set<String> = []) {
         if let streaming, ids.contains(streaming) { stop() }
         for id in ids { titling.removeValue(forKey: id)?.cancel() }
-        let deleted = conversations.filter { ids.contains($0.id) }
+        // The message on its way to the server is in no conversation yet.
+        let deleted = (conversations + [pending?.conversation].compactMap { $0 }).filter { ids.contains($0.id) }
         conversations.removeAll { ids.contains($0.id) }
         for chat in deleted {
             let owned = chat.attachmentFiles.filter { protectedFiles?.contains($0) == false && !drafted.contains($0) }

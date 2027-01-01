@@ -33,7 +33,10 @@ struct LaunchOptions: View {
                 // Uncovered on their own only over the note, which moves down under them; with nothing
                 // moving there, the card's foot uncovers them with what follows. Clipped on their own
                 // then, they left the card's foot a row ahead of what it showed.
-                Fold(pushes: cost != nil) { ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) } }
+                Fold(pushes: cost != nil) {
+                    ForEach(Self.options(.main, for: family)) { OptionRow(option: $0, family: family) }
+                    StartsLastModelRow()
+                }
             } else {
                 // Closed, the card still says what the options' rows would warn of.
                 ForEach(Self.warnings(state.options, for: family), id: \.self) { OptionWarning(text: $0) }
@@ -97,8 +100,11 @@ struct LaunchOptions: View {
     /// `settle` and goes at once.
     private func restoreDefaults(_ family: ModelFamily) -> some View {
         let defaults = state.options.defaults(for: family)
-        let changed = state.options != defaults
-        return Button("Restore Defaults") { state.options = defaults }
+        let changed = state.options != defaults || state.startsLastModel
+        return Button("Restore Defaults") {
+            state.options = defaults
+            state.startsLastModel = false
+        }
             .buttonStyle(.hover)
             .foregroundStyle(.tint)
             .font(.appCallout)
@@ -224,6 +230,24 @@ private struct OptionWarning: View {
             .font(.appCallout)
             .foregroundStyle(.secondary)
             .symbolRenderingMode(.multicolor)
+    }
+}
+
+/// Set as the launch options are, though it is the app's own and no flag of the server's.
+private struct StartsLastModelRow: View {
+    @Environment(AppState.self) private var state
+    @State private var hovered = false
+
+    var body: some View {
+        @Bindable var state = state
+        Toggle(isOn: $state.startsLastModel) {
+            OptionLabel(title: String(localized: "Start when Splash opens"),
+                        help: String(localized: "Starts the last model you picked each time Splash opens, after an update too."))
+        }
+        .environment(\.optionRowHovered, hovered)
+        .environment(\.optionRowModified, state.startsLastModel)
+        .contentShape(.rect)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -393,7 +417,8 @@ private struct OptionRow: View {
                         OptionLabel(title: option.title, help: option.help)
                     }
                 case .choice(_, _, let custom):
-                    let chosen = Binding(get: { value.wrappedValue == family.standard(option.flag) ? nil : value.wrappedValue },
+                    let listed = value.wrappedValue.map { family.listed(option.flag, $0) }
+                    let chosen = Binding(get: { listed == family.standard(option.flag) ? nil : listed },
                                          set: { value.wrappedValue = $0 })
                     ChoicePicker(title: option.title, help: option.help, choices: option.choices(for: family), custom: custom,
                                  family: family, takes: takes, value: chosen)

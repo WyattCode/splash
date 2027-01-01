@@ -243,8 +243,12 @@ final class Draft {
         drafts[chat]?.thumbnails[attachment.id] = nil
         drafts[chat]?.notice = nil
         guard !restoredFiles.contains(attachment.file), !savedFiles.contains(attachment.file) else { return }
-        let file = files.appending(path: attachment.file)
-        Task.detached { try? FileManager.default.removeItem(at: file) }
+        delete([attachment])
+    }
+
+    private func delete(_ attachments: [Attachment]) {
+        let gone = attachments.map { files.appending(path: $0.file) }
+        Task.detached { gone.forEach { try? FileManager.default.removeItem(at: $0) } }
     }
 
     var message: (text: String, attachments: [Attachment]) {
@@ -264,9 +268,12 @@ final class Draft {
         drafts[nil] = draft
     }
 
-    /// Files of theirs still being encoded go at the next launch (`ChatStore.adoptFiles`).
+    /// Deletes their files too; those still being encoded go at the next launch (`ChatStore.adoptFiles`),
+    /// as do those restored from disk, which a sent message elsewhere may share.
     func forget(_ chats: Set<UUID>) {
-        for chat in chats { drafts[chat] = nil }
+        for chat in chats {
+            delete(drafts.removeValue(forKey: chat)?.attachments.filter { !restoredFiles.contains($0.file) } ?? [])
+        }
     }
 
     /// Puts what a failed request gives back before what was typed and attached since.

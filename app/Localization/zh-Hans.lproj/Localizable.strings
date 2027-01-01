@@ -411,9 +411,9 @@
 "Sets how much of the memory budget holds MoE experts. Auto uses what’s left after context. All keeps every expert in memory." = "设定内存预算中用于存放 MoE 专家权重的部分。“自动”使用上下文之外的剩余内存。“全部”把所有专家都放在内存中。";
 "All" = "全部";
 "PLE table" = "PLE 表";
-"Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's." = "分配给 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 逐层 n-gram 嵌入表的内存，其余从 SSD 读取。“全部”载入整张表：Qwen4-35B-A3B 的 4 位 GGUF 为 11.5 GB，Flash-Next 为 28.8 GB。";
+"Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B, or the token table of Mistral 5 Nano; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's." = "分配给 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 逐层 n-gram 嵌入表，或 Mistral 5 Nano 词元表的内存，其余从 SSD 读取。“全部”载入整张表：Qwen4-35B-A3B 的 4 位 GGUF 为 11.5 GB，Flash-Next 为 28.8 GB。";
 "Sparse KV cache" = "稀疏 KV 缓存";
-"Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD; never below its floor." = "分配给 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 从 SSD 读回的稀疏注意力 KV 块的内存；不会低于其下限。";
+"Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD. A size below its floor is refused." = "分配给 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 从 SSD 读回的稀疏注意力 KV 块的内存。低于其下限的大小会被拒绝。";
 "Size" = "容量";
 "Room on the SSD for earlier prompts, so a long conversation goes on without reading it again. Auto follows the free space." = "SSD 上用于保存先前提示的空间，让长对话无需重新读取即可继续。“自动”随可用空间调整。";
 "A size with K, M or G, such as %@." = "带 K、M 或 G 单位的大小，例如 %@。";
@@ -452,7 +452,7 @@
 "Seconds, 0 to 15." = "秒数，0 到 15。";
 "A whole number." = "整数。";
 "A whole number, 1 to %lld." = "整数，1 到 %lld。";
-"A whole number; the server raises one below Max concurrent requests to them. Auto is twice those, at least %lld." = "整数；低于“并发请求上限”的值，服务器会提高到该上限。自动取该上限的两倍，至少 %lld。";
+"A whole number up to %@; the server raises one below Max concurrent requests to them. Auto is twice those, at least %lld." = "不超过 %@ 的整数；低于“并发请求上限”的值，服务器会提高到该上限。自动取该上限的两倍，至少 %lld。";
 "Milliseconds, 1 to %@." = "毫秒，1 到 %@。";
 "Request size" = "请求大小上限";
 "The largest request body, images and PDFs included." = "请求体的最大大小，包括图片和 PDF。";
@@ -560,7 +560,7 @@
 "Inference" = "推理";
 "It needs %@ of memory but this Mac can give it %@." = "它需要 %1$@ 内存，但这台 Mac 最多能提供 %2$@。";
 "KV cache · Experts" = "KV 缓存 · 专家权重";
-"Keep the SSD cache when the model stops so the next session can reuse it." = "模型停止后保留 SSD 缓存，下次可以继续使用。";
+"Keep the SSD cache, encrypted, when the model stops so the next session can reuse it." = "模型停止后保留经过加密的 SSD 缓存，下次可以继续使用。";
 "Limit how many tokens the model can spend thinking unless the request specifies its own limit." = "限制模型思考可用的词元数，请求自带限制时以请求为准。";
 "LoRA Adapter" = "LoRA 适配器";
 "Loop · Precision" = "循环层 · 精度";
@@ -633,3 +633,10 @@
 "This removes what is left of the model’s files from the Hugging Face cache used by the splash command and other apps. Splash keeps files shared with other models and any drafts or LoRA adapters downloaded separately." = "这会从 splash 命令和其他应用共用的 Hugging Face 缓存中删除该模型剩余的文件。与其他模型共享的文件，以及单独下载的草稿模型和 LoRA 适配器会保留。";
 "%@ · Files missing" = "%@ · 文件缺失";
 "%@: files are gone from %@. Download it again, or connect the disk it was on." = "%1$@：%2$@ 中的文件不见了。请重新下载，或接回原来存放它的磁盘。";
+"Waiting for your login shell…" = "正在等待登录 shell…";
+"Start when Splash opens" = "打开 Splash 时启动";
+"Starts the last model you picked each time Splash opens, after an update too." = "每次打开 Splash 时启动上次选择的模型，更新后也一样。";
+"Splash couldn’t read your login shell’s settings" = "Splash 无法读取登录 shell 的设置";
+"It took longer than %lld seconds to start. Splash uses its default folders, and no Hugging Face token or proxy the shell sets. To try again, quit Splash and open it again." = "它的启动时间超过了 %lld 秒。Splash 将使用默认文件夹，不使用 shell 中设置的 Hugging Face 令牌和代理。要重试，请退出 Splash 后重新打开。";
+"Splash deleted %@ of old SSD cache" = "Splash 删除了 %@ 的旧 SSD 缓存";
+"Earlier versions kept it unencrypted. Your chats and models are untouched. The next reply in a long chat takes longer once." = "早期版本没有加密这些缓存。你的聊天和模型不受影响。长对话的下一次回复会慢一次。";

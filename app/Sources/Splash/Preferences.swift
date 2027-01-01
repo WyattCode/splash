@@ -20,6 +20,7 @@ enum Preference {
     static let efforts = "efforts"
     /// The launch options set, by flag (`ServeSettings`).
     static let launchOptions = "launchOptions"
+    static let startsLastModel = "startsLastModel"
     /// The server and the download the app runs (`ChildRecord`), kept until they exit, to stop
     /// them on the next launch should the app quit without stopping them.
     static let serverPID = "serverPID"
@@ -60,10 +61,12 @@ struct ServeSettings: Equatable {
     var port: Int { values["--port"].flatMap(Int.init) ?? Self.defaultPort }
 
     /// The options UserDefaults keeps, of the flags the app offers and values they take; no key.
-    /// Finish thinking was a switch in earlier versions: one kept on is Always.
+    /// Finish thinking was a switch in earlier versions: one kept on is Always. They took any Max total requests: one too
+    /// large becomes the largest.
     static func current(_ defaults: UserDefaults) -> ServeSettings {
         var kept = defaults.dictionary(forKey: Preference.launchOptions) as? [String: String] ?? [:]
         if kept["--strict-thinking"] == "true" { kept["--strict-thinking"] = "on" }
+        if let size = kept["--queue-size"].flatMap(Int.init), size > mostQueueSize { kept["--queue-size"] = String(mostQueueSize) }
         return ServeSettings(values: kept.filter { flag, value in LaunchOption.all.contains { $0.flag == flag && $0.accepts(value) } })
     }
 
@@ -136,8 +139,9 @@ struct ServeSettings: Equatable {
 
     /// The options a start of a model of `family` passes: not those it does not take, nor those at its own default.
     func usable(by family: ModelFamily) -> ServeSettings {
-        ServeSettings(values: values.filter { family.takes($0.key, $0.value) && family.standard($0.key) != $0.value },
-                      apiKey: apiKey, projector: projector, draft: draft, lora: lora, chatTemplate: chatTemplate)
+        let listed = Dictionary(uniqueKeysWithValues: values.map { ($0.key, family.listed($0.key, $0.value)) })
+        return ServeSettings(values: listed.filter { family.takes($0.key, $0.value) && family.standard($0.key) != $0.value },
+                             apiKey: apiKey, projector: projector, draft: draft, lora: lora, chatTemplate: chatTemplate)
     }
 
     /// When a selection has no record, let serve prepare it unless the family can change
@@ -181,10 +185,11 @@ struct ServeSettings: Equatable {
     }
 
     /// The requests `splash serve` runs at once by default and at the most
-    /// (`--max-concurrent-requests`), and the fewest its automatic `--queue-size` admits.
+    /// (`--max-concurrent-requests`), the fewest its automatic `--queue-size` admits and the most it takes.
     static let defaultConcurrentRequests = 4
     static let mostConcurrentRequests = 64
     static let leastQueueSize = 32
+    static let mostQueueSize = 3000
 }
 
 /// An option of the Server screen; `all` leaves out those the app sets, those of one model, and `--reasoning-effort`.
@@ -327,7 +332,8 @@ struct LaunchOption: Identifiable, Sendable {
     }
 }
 
-/// What a chat template makes of the efforts: whether a request naming none thinks, those it renders apart, and its default.
+/// What a chat template makes of the efforts: whether a request naming none thinks, those it renders apart, its default, and
+/// whether none turns the thinking off.
 struct ModelReasoning: Decodable, Hashable, Sendable {
     /// Nil where the model decides.
     var thinks: Bool?
@@ -335,22 +341,28 @@ struct ModelReasoning: Decodable, Hashable, Sendable {
     var efforts: [String] = []
     /// The one of `efforts` that a request naming none gets, nil for none of them; the menus read `initial`.
     var standard: String?
+    /// False where the model thinks at every effort; nil where its record doesn't say.
+    var off: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case thinks, efforts, standard = "default"
+        case thinks, efforts, standard = "default", off
     }
 
-    /// The menus' choices, from the most effort to none; medium stands for all that render alike.
+    /// The menus' choices, from the most effort to none, where the model takes that; medium stands for all that render alike.
     var levels: [(value: String, title: String)] {
         (efforts.isEmpty ? [(value: "medium", title: String(localized: "Thinking"))] : efforts.reversed().map { (value: $0, title: Self.title($0)) })
-            + [(value: "none", title: Self.title("none"))]
+            + (off == false ? [] : [(value: "none", title: Self.title("none"))])
     }
 
     /// The effort of `levels` that a request naming none gets; nil where that is none of them.
     var initial: String? { thinks == false ? "none" : efforts.isEmpty ? "medium" : standard }
 
-    /// What `levels` lists `effort` as: any that turns on a thinking that is only on or off, as medium.
-    func level(_ effort: String) -> String { efforts.isEmpty && effort != "none" ? "medium" : effort }
+    /// What `levels` lists `effort` as: any that turns on a thinking that is only on or off, as medium, and none as the
+    /// least where the model always thinks.
+    func level(_ effort: String) -> String {
+        if effort == "none" { return off == false ? efforts.first ?? effort : effort }
+        return efforts.isEmpty ? "medium" : effort
+    }
 
     static func title(_ effort: String) -> String {
         switch effort {
@@ -378,7 +390,7 @@ struct ModelFamily: Decodable, Equatable, Sendable {
     /// Its models' default `--activations`; nil for a family not known, whose is the engine's, Auto.
     var activations: String?
     /// The sampling a request of its models gets where it names none, by setting (`temperature`,
-    /// `top_p`, `top_k`): its publisher's; nil for a family not known.
+    /// `top_p`, `top_k`, `min_p`): its publisher's; nil for a family not known.
     var sampling: [String: Double]?
     /// The `--kv-format` values its models take: int8 and bf16, and a format the family was trained
     /// with; nil for a family not known, whose models take int8 and bf16.
@@ -413,6 +425,11 @@ struct ModelFamily: Decodable, Equatable, Sendable {
         case Self.effort: reasoning?.initial
         default: nil
         }
+    }
+
+    /// What its menu lists a `value` kept for `flag` as: for Thinking, the model's level (`ModelReasoning.level`).
+    func listed(_ flag: String, _ value: String) -> String {
+        flag == Self.effort ? reasoning?.level(value) ?? value : value
     }
 
     /// Only a model with weights that `--weights auto` loads otherwise can use `--weights`.
@@ -536,7 +553,7 @@ extension LaunchOption {
             requires: [Requirement(String(localized: "Choose Auto or a size for “Expert cache”.")) { $0["--expert-memory"] != "off" }]),
         LaunchOption(
             flag: "--ple-memory", title: String(localized: "PLE table"),
-            help: String(localized: "Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's."),
+            help: String(localized: "Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B, or the token table of Mistral 5 Nano; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's."),
             section: .memory, kind: .choice(standard: String(localized: "Auto"), choices: [("off", String(localized: "All"))], custom: size(example: "2G"))),
         LaunchOption(
             flag: "--ple-file-cache", title: String(localized: "PLE file cache"),
@@ -545,7 +562,7 @@ extension LaunchOption {
             requires: [Requirement(String(localized: "Choose Auto or a size for “PLE table”.")) { $0["--ple-memory"] != "off" }]),
         LaunchOption(
             flag: "--sparse-kv-memory", title: String(localized: "Sparse KV cache"),
-            help: String(localized: "Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD; never below its floor."),
+            help: String(localized: "Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD. A size below its floor is refused."),
             section: .memory, kind: .choice(standard: String(localized: "Auto"), choices: [], custom: size(example: "1200M")),
             requires: [ssdCache]),
     ]
@@ -578,7 +595,7 @@ extension LaunchOption {
             requires: [ssdCache]),
         LaunchOption(
             flag: "--persistent-cache", title: String(localized: "Keep after stopping"),
-            help: String(localized: "Keep the SSD cache when the model stops so the next session can reuse it."),
+            help: String(localized: "Keep the SSD cache, encrypted, when the model stops so the next session can reuse it."),
             section: .cache, kind: .toggle(on: true), requires: [ssdCache]),
         LaunchOption(
             flag: "--cache-dir", title: String(localized: "Folder"),
@@ -716,8 +733,8 @@ extension LaunchOption {
             help: String(localized: "Counts both running and waiting requests. Additional requests are rejected."),
             section: .requests,
             kind: .choice(standard: String(localized: "Auto"), choices: [],
-                          custom: Value(prompt: "64", message: String(localized: "A whole number; the server raises one below Max concurrent requests to them. Auto is twice those, at least \(ServeSettings.leastQueueSize)."),
-                                        parse: whole()))),
+                          custom: Value(prompt: "64", message: String(localized: "A whole number up to \(ServeSettings.mostQueueSize.formatted()); the server raises one below Max concurrent requests to them. Auto is twice those, at least \(ServeSettings.leastQueueSize)."),
+                                        parse: whole(upTo: ServeSettings.mostQueueSize)))),
         LaunchOption(
             flag: "--max-request-size", title: String(localized: "Request size"),
             help: String(localized: "The largest request body, images and PDFs included."),
@@ -848,8 +865,9 @@ enum Sampling {
 
     /// What `setting`'s empty field shows: the value `family` gives it, or that the model's default applies.
     static func placeholder(_ setting: Setting, _ family: ModelFamily) -> String {
-        guard main.contains(where: { $0.name == setting.name }) else { return setting.neutral }
-        guard let value = family.sampling?[setting.name] else { return String(localized: "Model’s Default") }
+        guard let value = family.sampling?[setting.name] else {
+            return main.contains { $0.name == setting.name } ? String(localized: "Model’s Default") : setting.neutral
+        }
         if setting.name == "top_k", value <= 0 { return String(localized: "Off") }
         return Int(exactly: value).map(String.init) ?? String(value)
     }
@@ -928,8 +946,16 @@ enum ContextLength {
     }
 }
 
-/// Where the API key is kept: an item of the login Keychain.
-struct Keychain: Sendable {
+/// Where the API key is kept.
+protocol KeyStore: Sendable {
+    /// The key kept, or nil for none; throws where the store doesn't give it.
+    func read() throws -> String?
+    /// Keeps `key` in place of the one kept; nil or empty removes it.
+    func write(_ key: String?) throws
+}
+
+/// An item of the login Keychain, which can refuse both, as when access to it is denied.
+struct Keychain: KeyStore {
     /// The app's own.
     static let app = Keychain(service: "Splash")
 
@@ -946,8 +972,6 @@ struct Keychain: Sendable {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
-    /// The key kept, or nil for none; throws when the Keychain doesn't give it, as when access to it
-    /// is denied.
     func read() throws -> String? {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 } as CFDictionary, &item)
@@ -956,7 +980,6 @@ struct Keychain: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Keeps `key` in place of the one kept; nil or empty removes it.
     func write(_ key: String?) throws {
         var status: OSStatus
         if let key, !key.isEmpty {
