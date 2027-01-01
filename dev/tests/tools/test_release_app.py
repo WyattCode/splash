@@ -679,7 +679,7 @@ class ReleaseAppTests(unittest.TestCase):
   version "1.5.0"
   sha256 "{checksum}"
 
-  url "https://github.com/incoai/splash/releases/download/#{{version}}/Splash-#{{version}}.dmg"
+  url "https://github.com/WyattCode/splash/releases/download/#{{version}}/Splash-#{{version}}.dmg"
   name "Splash"
   desc "Local inference engine for Apple silicon, built around the model"
   homepage "https://github.com/incoai/splash"
